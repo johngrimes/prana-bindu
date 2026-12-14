@@ -117,6 +117,7 @@ describe("createApp", () => {
         expect(await res.json()).toEqual({
           resource,
           authorization_servers: [idp.issuer],
+          scopes_supported: ["openid", "offline_access"],
           bearer_methods_supported: ["header"],
           resource_name: "prana-bindu",
         });
