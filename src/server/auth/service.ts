@@ -126,10 +126,22 @@ export class AuthService {
     throw new AuthError("idp_unavailable", `The sign-in server ${issuer} has no discovery document`, 502);
   }
 
+  /**
+   * The IdP's signing keys. Failing to fetch them (network, timeout, non-200, malformed set) is the IdP's fault,
+   * not the token's: it becomes 502 `idp_unavailable`, so clients keep tokens that are still valid.
+   */
   private async keys(): Promise<JWTVerifyGetKey> {
     if (!this.jwks) {
       const { jwks_uri } = await this.metadata();
-      this.jwks = createRemoteJWKSet(new URL(jwks_uri), { timeoutDuration: IDP_TIMEOUT_MS });
+      const remote = createRemoteJWKSet(new URL(jwks_uri), { timeoutDuration: IDP_TIMEOUT_MS });
+      this.jwks = async (header, token) => {
+        try {
+          return await remote(header, token);
+        } catch (err) {
+          if (err instanceof errors.JWKSNoMatchingKey || err instanceof errors.JWKSMultipleMatchingKeys) throw err;
+          throw new AuthError("idp_unavailable", `The sign-in server's signing keys could not be fetched: ${(err as Error).message}`, 502);
+        }
+      };
     }
     return this.jwks;
   }

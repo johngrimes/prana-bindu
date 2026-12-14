@@ -165,6 +165,22 @@ describe("auth", () => {
       await expect(down.metadata()).rejects.toThrow(/could not be reached/);
     });
 
+    it("answers 502, not invalid_token, when the IdP's signing keys can't be fetched", async () => {
+      const flaky = await startFakeIdp();
+      const flakyAuth = new AuthService(handle.db, { origin: ORIGIN, oidc: { ...oidc, issuer: flaky.issuer } });
+      const flakyApp = new OpenAPIHono<AuthEnv>();
+      flakyApp.onError(handleError);
+      flakyApp.use("/mcp", requireBearer(flakyAuth));
+      flakyApp.post("/mcp", (c) => c.json(c.var.auth));
+      await flakyAuth.metadata();
+      const { access_token } = await flaky.mint({ aud: ORIGIN });
+      await flaky.close();
+      const res = await flakyApp.request("/mcp", { method: "POST", headers: bearer(access_token) });
+      expect(res.status).toBe(502);
+      expect((await res.json()).error.code).toBe("idp_unavailable");
+      expect(res.headers.get("www-authenticate")).toBeNull();
+    });
+
     it("refuses an IdP whose discovery document names another issuer", async () => {
       const wrong = new AuthService(handle.db, { origin: ORIGIN, oidc: { ...oidc, issuer: `${idp.issuer}/` } });
       await expect(wrong.metadata()).rejects.toThrow(/names issuer/);
