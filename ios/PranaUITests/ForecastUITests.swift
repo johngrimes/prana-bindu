@@ -22,7 +22,9 @@ final class ForecastUITests: ServerTestCase {
         row.buttons["status-circle"].firstMatch.tap()
         let completed = try await eventually { try await server.task(id)?["completed"] is String }
         XCTAssertTrue(completed)
-        XCTAssertTrue(isLeaving(row), "The completed row is greyed as leaving")
+        // Greyed once the refresh after the write shows the server's Forecast no longer lists it.
+        let greyed = try await eventually(5) { isLeaving(row) }
+        XCTAssertTrue(greyed, "The completed row is greyed as leaving")
         XCTAssertFalse(row.waitForNonExistence(timeout: 6), "The completed row stays until Clean Up")
 
         // Clean Up removes it at once.
