@@ -23,8 +23,7 @@ interface Runtime extends DbHandle {
   blobStore: BlobStore;
 }
 
-function openRuntime(): Runtime {
-  const config = loadConfig();
+function openRuntime(config: Config = loadConfig()): Runtime {
   return { config, ...openDatabase(config.dbFile), blobStore: createBlobStore(config) };
 }
 
@@ -56,14 +55,16 @@ program
   .command("serve")
   .description("Serve the web app, REST API (/api/v1) and MCP endpoint (/mcp)")
   .action(() => {
-    const rt = openRuntime();
-    const { oidc } = rt.config;
+    // Checked before opening the database, which applies migrations: a misconfigured upgrade must not migrate and
+    // then die (a rollback to the previous image would find its tables gone).
+    const config = loadConfig();
+    const { oidc } = config;
     if (!oidc) {
-      rt.sqlite.close();
       throw new ConfigError(
         "Sign-in needs an OAuth 2.0 / OIDC server: set PRANA_OIDC_ISSUER, PRANA_OIDC_CLIENT_ID, PRANA_OIDC_CLIENT_SECRET and PRANA_OIDC_ALLOWED_SUBJECTS",
       );
     }
+    const rt = openRuntime(config);
     const domain = createDomain({ db: rt.db, sqlite: rt.sqlite, blobStore: rt.blobStore, defaultTimeZone: rt.config.timeZone });
     const deps = { db: rt.db, sqlite: rt.sqlite, blobStore: rt.blobStore };
     const app = createApp({

@@ -1,5 +1,6 @@
 // A stand-in for the parts of the Scriptable (https://docs.scriptable.app) API that the widget uses, so the script can
 // run in Node: tests drive it end to end and inspect the widget tree it builds, and preview.ts renders that tree.
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
@@ -188,8 +189,8 @@ export interface RunOptions {
   now?: Date;
   /** SF Symbols this iOS version lacks: SFSymbol.named returns null for them, as on a real device. */
   missingSymbols?: string[];
-  /** Called when the script opens a web page (Safari.openInApp); the page stays open until this resolves. */
-  openUrl?: (url: string) => Promise<void> | void;
+  /** `args.queryParameters`: what the script was run with through its URL (`scriptable:///run/<name>?…`). */
+  query?: Record<string, string>;
 }
 
 export interface RunResult {
@@ -199,10 +200,8 @@ export interface RunResult {
   widgets: ListWidget[];
   alerts: ShownAlert[];
   requests: ({ url: string } & FetchInit)[];
-  /** Web pages the script opened, in order. */
+  /** URLs the script opened in Safari, in order. */
   opened: string[];
-  /** The intervals (ms) of the timers the script scheduled; they fire at once. */
-  timers: number[];
   keychain: Map<string, string>;
   files: Map<string, string>;
   completed: boolean;
@@ -217,7 +216,6 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
   const alerts: ShownAlert[] = [];
   const requests: RunResult["requests"] = [];
   const opened: string[] = [];
-  const timers: number[] = [];
   const widgets: ListWidget[] = [];
   let setWidget: ListWidget | null = null;
   let completed = false;
@@ -311,20 +309,8 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
     ListWidget: TrackedListWidget,
     Request,
     Alert,
-    Safari: {
-      openInApp: async (url: string) => {
-        opened.push(url);
-        await opts.openUrl?.(url);
-      },
-    },
-    Timer: {
-      schedule: (interval: number, repeats: boolean, callback: () => void) => {
-        if (repeats) throw new Error("Repeating timers are not mocked");
-        timers.push(interval);
-        const handle = setTimeout(callback, 0);
-        return { invalidate: () => clearTimeout(handle) };
-      },
-    },
+    Safari: { open: (url: string) => void opened.push(url) },
+    UUID: { string: () => randomUUID().toUpperCase() },
     Keychain: {
       contains: (k: string) => keychain.has(k),
       get: (k: string) => {
@@ -341,7 +327,7 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
       runsInWidget: opts.family !== undefined,
       widgetFamily: opts.family ?? null,
     },
-    args: { widgetParameter: null },
+    args: { widgetParameter: null, queryParameters: opts.query ?? {} },
     Script: {
       name: () => "prana-bindu-forecast",
       setWidget: (w: ListWidget) => void (setWidget = w),
@@ -356,7 +342,7 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
   await (run.runInContext(context) as Promise<void>);
 
   const presented = widgets.findLast((w) => w.presented !== null) ?? null;
-  return { widget: setWidget ?? presented, widgets, alerts, requests, opened, timers, keychain, files, completed };
+  return { widget: setWidget ?? presented, widgets, alerts, requests, opened, keychain, files, completed };
 }
 
 // --- Tree queries for tests ---------------------------------------------------------------------------------------

@@ -87,19 +87,20 @@ Everything is configured with environment variables (see [`.env.example`](.env.e
 
 ## Sign-in
 
-prana-bindu has no accounts or passwords of its own. An OAuth 2.0 / OpenID Connect server that you run signs you in, for example [Signet](https://github.com/go-signet), Authelia or Keycloak. Passkeys, two-factor sign-in and account recovery are set up there. prana-bindu needs a server that:
+prana-bindu has no accounts or passwords of its own. An OAuth 2.0 / OpenID Connect server that you run signs you in, for example [Signet](https://github.com/aehrc/signet), Keycloak or Authelia. Passkeys, two-factor sign-in and account recovery are set up there. prana-bindu needs a server that:
 
 - publishes its metadata at `<issuer>/.well-known/openid-configuration` (or `/.well-known/oauth-authorization-server`),
-- issues **JWT access tokens** signed with a key from its JWKS, with the requested resource as their audience (RFC 8707 resource indicators). Signet does this.
+- issues **JWT access tokens** signed with a key from its JWKS, whose audience (`aud`) is `<origin>/mcp` (or `<origin>`; both are accepted).
 
-Register two clients there:
+Every client asks for the resource `<origin>/mcp` (RFC 8707), so a server that issues tokens for one audience only works. With Signet, create an **OAuth / OpenID Connect** endpoint whose audience is `<origin>/mcp`; its issuer, `https://<signet>/t/<tenant>/e/<slug>`, is `PRANA_OIDC_ISSUER`. Then register these clients there:
 
 | Client | Type | Settings |
 |---|---|---|
-| Web app (`PRANA_OIDC_CLIENT_ID`, `PRANA_OIDC_CLIENT_SECRET`) | Confidential | Redirect URI `<origin>/api/v1/auth/callback`; post-logout redirect URI `<origin>/login`; authorization code grant with PKCE; scope `openid` |
-| Apps (`PRANA_OIDC_PUBLIC_CLIENT_ID`) | Public | Redirect URI `au.id.grimes.prana-bindu:/oauth/callback`; authorization code (PKCE), refresh token and device authorization grants; scopes `openid offline_access` |
+| Web app (`PRANA_OIDC_CLIENT_ID`, `PRANA_OIDC_CLIENT_SECRET`) | Confidential | Redirect URI `<origin>/api/v1/auth/callback`; authorization code grant with PKCE; scope `openid`. If the server has an end-session endpoint, allow the post-logout redirect URI `<origin>/login` |
+| Apps (`PRANA_OIDC_PUBLIC_CLIENT_ID`) | Public | Redirect URIs `au.id.grimes.prana-bindu:/oauth/callback` (iOS app) and `scriptable:///run/prana-bindu-forecast` (Scriptable widget); authorization code (PKCE) and refresh token grants; scopes `openid offline_access` |
+| Each MCP client, e.g. Claude | Confidential | Only when the server doesn't allow dynamic client registration (Signet allows it only for clients vouched for by a trust anchor). For Claude: redirect URIs `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback`; scopes `openid offline_access`, which Signet should also set as the client's default scopes. Enter the client id and secret in the connector's advanced settings |
 
-To let MCP clients such as Claude sign in, also allow dynamic client registration (RFC 7591) on the sign-in server (see [MCP server](#mcp-server)).
+The apps need refresh tokens. Signet's baseline policy grants `offline_access` to confidential clients only, so add a grant rule to the endpoint's policy that grants it to public clients too. Give each account that may sign in access to the endpoint.
 
 Then set `PRANA_OIDC_ALLOWED_SUBJECTS` to your account's `sub`. If you don't know it, set any value, sign in once, and read it from the server log: `sign-in: The account <sub> is not allowed to use this server`. Anyone else who can sign in at the sign-in server gets "This account is not allowed to use prana-bindu".
 
@@ -111,11 +112,11 @@ Opening prana-bindu while signed out takes you to the sign-in server and back. T
 - OpenAPI 3.1 document: `<origin>/api/v1/openapi.json` (public)
 - Errors: `{"error": {"code": "...", "message": "...", "details": ...}}`
 
-Send an access token from the sign-in server, requested with `resource=<origin>`. `GET /api/v1/auth/config` (public) names the sign-in server, the apps' client id and the resource. A script can get a token with the device authorization grant, or, if the sign-in server allows it, with the client credentials grant of a client of its own (then add that client's `sub` to `PRANA_OIDC_ALLOWED_SUBJECTS`):
+Send an access token from the sign-in server, requested with `resource=<origin>/mcp`. `GET /api/v1/auth/config` (public) names the sign-in server, the apps' client id and the resource. A script can use the client credentials grant of a client of its own, if the sign-in server allows it (then add that client's `sub` to `PRANA_OIDC_ALLOWED_SUBJECTS`):
 
 ```sh
-TOKEN=$(curl -s -u my-script:secret -d grant_type=client_credentials \
-  -d resource=https://tasks.example.com https://signet.example.com/oauth/token | jq -r .access_token)
+TOKEN=$(curl -s -u my-script:secret -d grant_type=client_credentials -d scope=openid \
+  -d resource=https://tasks.example.com/mcp https://signet.example.com/t/acme/e/prana-bindu/token | jq -r .access_token)
 curl -H "Authorization: Bearer $TOKEN" https://tasks.example.com/api/v1/tasks?inbox=true
 ```
 
@@ -125,7 +126,7 @@ An invalid or expired token gets 401 with a `WWW-Authenticate: Bearer` challenge
 
 The tools mirror the REST API: tasks, projects, folders, tags, perspectives, forecast, review, search, attachments, undo/redo and date parsing. See `docs/spec.md` §10.
 
-**Streamable HTTP** at `<origin>/mcp`, for clients that support the MCP authorization spec (Claude on claude.ai, Desktop and mobile, Claude Code, and others). Add `https://tasks.example.com/mcp` as a custom connector. A 401 from `/mcp` points the client at `/.well-known/oauth-protected-resource/mcp`, which names your sign-in server. The client registers itself there, you sign in and approve it at the sign-in server, and it requests tokens for `https://tasks.example.com/mcp`. The sign-in server must allow dynamic client registration; if it doesn't, register the client there by hand and give the client its id. Disconnect an app by revoking its access at the sign-in server. See `docs/spec.md` §10.1.
+**Streamable HTTP** at `<origin>/mcp`, for clients that support the MCP authorization spec (Claude on claude.ai, Desktop and mobile, Claude Code, and others). Add `https://tasks.example.com/mcp` as a custom connector. A 401 from `/mcp` points the client at `/.well-known/oauth-protected-resource/mcp`, which names your sign-in server. The client registers itself there (or uses a client you registered by hand; see [Sign-in](#sign-in)), you sign in and approve it at the sign-in server, and it requests tokens for `https://tasks.example.com/mcp`. Disconnect an app by revoking its access at the sign-in server. See `docs/spec.md` §10.1.
 
 ```sh
 claude mcp add --transport http prana-bindu https://tasks.example.com/mcp   # then /mcp → Authenticate
@@ -192,8 +193,8 @@ The [iOS app](#ios-app) has its own Forecast widget, which needs no Scriptable.
 To install the Scriptable widget:
 
 1. Install Scriptable. Copy the script into Scriptable's iCloud Drive folder (`iCloud Drive/Scriptable/`), or create a new script named `prana-bindu-forecast` in the app and paste the file's contents into it.
-2. Run the script in Scriptable and enter your server's address (for example `https://tasks.example.com`). The script shows a code: tap **Open sign-in page**, sign in to your sign-in server, check that it shows the same code and approve the request, then tap **Done**. You can also enter the code on another device. The server must have a public client set up for app sign-in (`PRANA_OIDC_PUBLIC_CLIENT_ID`), and that client must be allowed to use the device authorization grant.
-3. The script keeps its sign-in in the iOS Keychain, not in the script file, and stays signed in by refreshing it. Choose **Preview medium** to see the widget.
+2. On your sign-in server, add `scriptable:///run/prana-bindu-forecast` as a redirect URI of the public client (`PRANA_OIDC_PUBLIC_CLIENT_ID`). The address contains the script's name: if you name the script something else, register `scriptable:///run/<name>` instead, with the name URL-encoded (a space becomes `%20`). The widget stays signed in only if the sign-in server issues refresh tokens to the public client (the `offline_access` scope); otherwise it signs out when the access token expires.
+3. Run the script in Scriptable and enter your server's address (for example `https://tasks.example.com`). Safari opens your sign-in page. After you sign in, Safari asks to open Scriptable; allow it, and the script finishes signing in. It keeps the sign-in in the iOS Keychain, not in the script file. Choose **Preview medium** to see the widget.
 4. On the home screen, add a medium or large Scriptable widget, long-press it, choose **Edit Widget**, and set **Script** to `prana-bindu-forecast`.
 
 Run the script in Scriptable again to preview, sign in again, change the server, or remove the settings. The widget refreshes about every 15 minutes (iOS decides when exactly). When the server can't be reached, it shows the last forecast it fetched, with the time it was updated. If the sign-in server stops accepting the widget's sign-in, the widget says "Signed out. Tap to sign in again."; tapping it runs the script so you can sign in again.
@@ -307,7 +308,7 @@ TEST_RUNNER_PRANA_UITEST_ORIGIN=http://localhost:3999 TEST_RUNNER_PRANA_UITEST_I
   xcodebuild test -project ios/Prana.xcodeproj -scheme Prana -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
 
-Tests sign in through `test/fake-idp.ts`, a small OpenID Connect server that stands in for Signet. It signs in one configurable account without a login page, supports PKCE, refresh token rotation, the device grant and resource indicators, and mints tokens directly at `POST /test/tokens`.
+Tests sign in through `test/fake-idp.ts`, a small OpenID Connect server that stands in for Signet. It signs in one configurable account without a login page, supports PKCE, refresh token rotation and resource indicators (with `--audience`, one audience only, like a Signet endpoint), and mints tokens directly at `POST /test/tokens`.
 
 CI (`.github/workflows/ci.yml`) runs lint, typecheck, unit tests, build, e2e, and a Docker build that starts the image and probes it. Its `ios` job, on macOS, runs the PranaKit tests, builds the app and runs the UI tests against a server started from the build, and builds the Watch app.
 

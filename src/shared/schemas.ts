@@ -526,7 +526,7 @@ export const AuthConfigInfo = z.object({
   issuer: z.string(),
   /** Public client id for native apps; null when the server has none configured. */
   clientId: z.string().nullable(),
-  /** RFC 8707 resource to request tokens for (this server's origin). */
+  /** RFC 8707 resource to request tokens for: `<origin>/mcp`, which the REST API accepts too. */
   resource: z.string(),
   /** Scopes to request. */
   scopes: z.string(),

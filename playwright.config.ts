@@ -32,8 +32,9 @@ export default defineConfig({
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 860 } } }],
   webServer: [
     {
-      // Test-only OIDC provider standing in for Signet: signs in `user-1` without a login page.
-      command: `npx tsx test/fake-idp.ts --port ${idpPort}`,
+      // Test-only OIDC provider standing in for Signet: signs in `user-1` without a login page, and like a Signet
+      // endpoint issues tokens for one audience only.
+      command: `npx tsx test/fake-idp.ts --port ${idpPort} --audience ${origin}/mcp`,
       url: `${issuer}/.well-known/openid-configuration`,
       reuseExistingServer: false,
     },

@@ -24,7 +24,7 @@ export default tseslint.config(
     files: ["scriptable/*.js"],
     languageOptions: {
       globals: Object.fromEntries(
-        ["Alert", "Color", "DrawContext", "FileManager", "Font", "Keychain", "ListWidget", "Path", "Point", "Request", "Safari", "SFSymbol", "Script", "Size", "Timer", "URLScheme", "config"].map(
+        ["Alert", "Color", "DrawContext", "FileManager", "Font", "Keychain", "ListWidget", "Path", "Point", "Request", "Safari", "SFSymbol", "Script", "Size", "URLScheme", "UUID", "args", "config"].map(
           (name) => [name, "readonly"],
         ),
       ),

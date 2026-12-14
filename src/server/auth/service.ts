@@ -158,7 +158,9 @@ export class AuthService {
     return {
       issuer: this.config.oidc.issuer,
       clientId: this.config.oidc.publicClientId ?? null,
-      resource: this.config.origin,
+      // The MCP resource, because MCP clients must ask for exactly it (RFC 9728) and a single-audience endpoint
+      // (Signet's) then issues every token for it. Tokens for the origin are accepted too.
+      resource: this.resources[1],
       scopes: NATIVE_SCOPES,
     };
   }
@@ -275,7 +277,7 @@ export class AuthService {
         currentDate: this.now(),
         requiredClaims: ["sub", "exp"],
       });
-      // Signet marks every token with `type`; a refresh token must never pass as an access token.
+      // Some servers mark every token with `type`; a refresh token must never pass as an access token.
       if (payload.type !== undefined && payload.type !== "access") throw new Error("not an access token");
       subject = payload.sub!;
     } catch (err) {

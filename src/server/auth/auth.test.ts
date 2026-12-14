@@ -243,6 +243,19 @@ describe("auth", () => {
       expect((await app.request("/api/v1/things", { headers: withSession(sid) })).status).toBe(401);
     });
 
+    it("signs out locally only when the IdP has no end-session endpoint", async () => {
+      const plain = await startFakeIdp({ endSession: false });
+      try {
+        const plainAuth = new AuthService(handle.db, { origin: ORIGIN, oidc: { ...oidc, issuer: plain.issuer } });
+        const plainApp = new OpenAPIHono<AuthEnv>().route("/api/v1/auth", createAuthRoutes({ auth: plainAuth }));
+        const res = await plainApp.request("/api/v1/auth/logout", { method: "POST", headers: withSession(sid, CSRF) });
+        expect(await res.json()).toEqual({ redirectTo: null });
+        expect((await app.request("/api/v1/things", { headers: withSession(sid) })).status).toBe(401);
+      } finally {
+        await plain.close();
+      }
+    });
+
     it("does not accept the session cookie on /mcp", async () => {
       const res = await app.request("/mcp", { method: "POST", headers: withSession(sid, CSRF) });
       expect(res.status).toBe(401);
@@ -310,7 +323,7 @@ describe("auth", () => {
     expect(await (await app.request("/api/v1/auth/config")).json()).toEqual({
       issuer: idp.issuer,
       clientId: "prana-native",
-      resource: ORIGIN,
+      resource: `${ORIGIN}/mcp`,
       scopes: "openid offline_access",
     });
     delete oidc.publicClientId;

@@ -1,5 +1,6 @@
 // End-to-end tests for the Scriptable widget: the script runs against a mock Scriptable runtime (test/scriptable.ts)
 // whose network calls go to an in-memory prana-bindu server (test/server.ts) and the fake IdP (test/fake-idp.ts).
+import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestEnv, type TestEnv } from "../src/domain/testkit.js";
 import type { Forecast, Settings } from "../src/shared/schemas.js";
@@ -25,6 +26,7 @@ import { seedTypicalDay } from "./test/fixture.js";
 import { mockPrana, type MockPranaOptions } from "./test/server.js";
 
 const ORIGIN = "https://tasks.example.com";
+const RESOURCE = `${ORIGIN}/mcp`;
 const KEY = "prana-bindu-widget";
 const CACHE = "/scriptable/documents/prana-bindu-widget-cache.json";
 // iOS system colours (dark appearance) used by the widget.
@@ -35,7 +37,7 @@ const ORANGE = "#FF9F0A";
 
 let idp: FakeIdp;
 beforeAll(async () => {
-  idp = await startFakeIdp({ autoApproveDevice: true, deviceInterval: 0 });
+  idp = await startFakeIdp({ audience: RESOURCE });
 });
 afterAll(() => idp.close());
 
@@ -53,7 +55,7 @@ interface Server {
 async function server(options: Partial<MockPranaOptions> = {}): Promise<Server> {
   const env = createTestEnv();
   const { fetch, revoke } = mockPrana({ origin: ORIGIN, issuer: idp.issuer, domain: env.domain, blobStore: env.blobStore, ...options });
-  const tokens = await idp.mint({ aud: ORIGIN });
+  const tokens = await idp.mint({ aud: RESOURCE });
   const get = async <T>(path: string): Promise<T> => {
     const r = await fetch(`${ORIGIN}/api/v1${path}`, { method: "GET", headers: { Authorization: `Bearer ${tokens.access_token}` } });
     if (r instanceof Error) throw r;
@@ -68,7 +70,7 @@ function session(s: Server, overrides: Record<string, unknown> = {}) {
   return {
     origin: ORIGIN,
     clientId: "prana-native",
-    resource: ORIGIN,
+    resource: RESOURCE,
     tokenEndpoint: `${idp.issuer}/token`,
     accessToken: s.tokens.access_token,
     refreshToken: s.tokens.refresh_token,
@@ -377,7 +379,7 @@ describe("Forecast widget", () => {
       grant_type: "refresh_token",
       refresh_token: s.tokens.refresh_token,
       client_id: "prana-native",
-      resource: ORIGIN,
+      resource: RESOURCE,
     });
     const after = stored(keychain);
     expect(after.refreshToken).not.toBe(s.tokens.refresh_token);
@@ -462,8 +464,9 @@ describe("Forecast widget", () => {
 });
 
 describe("Running in the Scriptable app", () => {
-  const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
-  const CONNECT = "Enter the address you open prana-bindu at, then sign in.";
+  const PENDING = "prana-bindu-widget-sign-in";
+  const REDIRECT = "scriptable:///run/prana-bindu-forecast";
+  const CONNECT = "Enter the address you open prana-bindu at, then sign in. Safari opens your sign-in page and comes back here.";
 
   function answers(...list: (AlertAnswer | ((a: ShownAlert) => AlertAnswer))[]) {
     let i = 0;
@@ -474,66 +477,107 @@ describe("Running in the Scriptable app", () => {
     };
   }
 
-  /** Answers the first device-code polls with these OAuth errors instead of asking the IdP. */
-  function withDevicePolls(fetch: Fetch, errors: string[]): Fetch {
-    const queue = [...errors];
-    return async (url, init) => {
-      if (url === `${idp.issuer}/token` && form(init.body).grant_type === DEVICE_GRANT && queue.length) {
-        return { status: 400, body: JSON.stringify({ error: queue.shift() }) };
-      }
-      return fetch(url, init);
-    };
+  /** Opens the sign-in page like Safari: the fake IdP signs in at once and redirects back to the script. */
+  async function followSignIn(url: string): Promise<Record<string, string>> {
+    const res = await fetch(url, { redirect: "manual" });
+    const location = res.headers.get("location")!;
+    expect(location.startsWith(`${REDIRECT}?`)).toBe(true);
+    return Object.fromEntries(new URL(location).searchParams);
   }
 
-  const deviceRequests = <T extends { url: string }>(requests: T[]) => requests.filter((r) => r.url === `${idp.issuer}/device_authorization`);
+  /** First run: enters the server and leaves for Safari. Returns the Keychain and the page the script opened. */
+  async function startSignIn(s: Server, extra: Partial<RunOptions> = {}) {
+    const keychain = extra.keychain ?? new Map<string, string>();
+    const result = await runScript({
+      fetch: s.fetch,
+      now: s.env.clock.now,
+      answer: answers({ action: 0, fields: [ORIGIN] }),
+      ...extra,
+      keychain,
+    });
+    expect(result.opened).toHaveLength(1);
+    return { keychain, url: result.opened[0]!, result };
+  }
 
-  it("first run: asks for the server, signs in with a code (waiting out authorization_pending and slow_down), saves the tokens, then previews", async () => {
+  const serverPrompt = (expectOrigin = ORIGIN) => (a: ShownAlert): AlertAnswer => {
+    expect(a.title).toBe("Connect to prana-bindu");
+    expect(a.fields[0]!.text).toBe(expectOrigin);
+    return { action: -1 };
+  };
+
+  it("first run: asks for the server, opens the sign-in page in Safari; the redirect back finishes the sign-in and shows the menu", async () => {
     const s = await server();
     seedTypicalDay(s.env.domain);
-    const result = await runScript({
-      fetch: withDevicePolls(s.fetch, ["authorization_pending", "slow_down"]),
-      now: s.env.clock.now,
-      answer: answers(
-        (a) => {
-          expect(a.title).toBe("Connect to prana-bindu");
-          expect(a.message).toBe(CONNECT);
-          expect(a.fields.map((f) => [f.text, f.secure])).toEqual([["", false]]);
-          expect(a.actions).toEqual(["Sign in"]);
-          return { action: 0, fields: [`${ORIGIN}/ `] };
-        },
-        (a) => {
-          expect(a.title).toBe("Sign in");
-          expect(a.message).toMatch(/^Tap Open sign-in page, sign in and approve prana-bindu\. Check that the page shows the code [0-9A-F]{8}\./);
-          expect(a.message).toContain(`Or open ${idp.issuer}/device on another device, enter the code there, then tap I've approved it.`);
-          expect(a.actions).toEqual(["Open sign-in page", "I've approved it"]);
-          return { action: 0 };
-        },
-        (a) => {
-          expect(a.message).toBe(`Signed in to ${ORIGIN}.`);
-          expect(a.actions).toEqual(["Preview medium", "Preview large", "Sign in again", "Change server", "Remove settings"]);
-          return { action: 0 };
-        },
-      ),
+    const { keychain, url, result: first } = await startSignIn(s, {
+      answer: answers((a) => {
+        expect(a.title).toBe("Connect to prana-bindu");
+        expect(a.message).toBe(CONNECT);
+        expect(a.fields.map((f) => [f.text, f.secure])).toEqual([["", false]]);
+        expect(a.actions).toEqual(["Sign in"]);
+        return { action: 0, fields: [`${ORIGIN}/ `] };
+      }),
     });
-    expect(result.requests.slice(0, 2).map((r) => r.url)).toEqual([`${ORIGIN}/api/v1/auth/config`, `${idp.issuer}/.well-known/openid-configuration`]);
-    const [device] = deviceRequests(result.requests);
-    expect(device!.method).toBe("POST");
-    expect(device!.headers["Content-Type"]).toBe("application/x-www-form-urlencoded");
-    expect(form(device!.body)).toEqual({ client_id: "prana-native", scope: "openid offline_access", resource: ORIGIN });
+    expect(first.requests.map((r) => r.url)).toEqual([`${ORIGIN}/api/v1/auth/config`, `${idp.issuer}/.well-known/openid-configuration`]);
+    expect(first.completed).toBe(true);
+    expect(first.widget).toBeNull();
+    expect(keychain.has(KEY)).toBe(false);
+    const pending = JSON.parse(keychain.get(PENDING)!) as Record<string, string | number>;
+    expect(pending).toMatchObject({
+      origin: ORIGIN,
+      issuer: idp.issuer,
+      clientId: "prana-native",
+      resource: RESOURCE,
+      tokenEndpoint: `${idp.issuer}/token`,
+      redirectUri: REDIRECT,
+      createdAt: s.env.clock.now.getTime(),
+    });
+    expect(String(pending.verifier)).toMatch(/^[0-9A-F]{96}$/);
 
-    const code = /the code ([0-9A-F]{8})/.exec(result.alerts[1]!.message)![1];
-    expect(result.opened).toEqual([`${idp.issuer}/device?user_code=${code}`]);
-    const polls = tokenRequests(result.requests).map((r) => form(r.body));
-    expect(polls).toHaveLength(3);
-    for (const p of polls) expect(p).toMatchObject({ grant_type: DEVICE_GRANT, client_id: "prana-native", resource: ORIGIN });
-    // The interval (at least 1 s) after authorization_pending; 5 s more after slow_down.
-    expect(result.timers).toEqual([1000, 6000]);
+    const authorize = new URL(url);
+    expect(`${authorize.origin}${authorize.pathname}`).toBe(`${idp.issuer}/authorize`);
+    expect(Object.fromEntries(authorize.searchParams)).toEqual({
+      response_type: "code",
+      client_id: "prana-native",
+      redirect_uri: REDIRECT,
+      scope: "openid offline_access",
+      state: pending.state,
+      code_challenge: createHash("sha256").update(String(pending.verifier)).digest("base64url"),
+      code_challenge_method: "S256",
+      resource: RESOURCE,
+    });
 
-    const saved = stored(result.keychain);
+    const query = await followSignIn(url);
+    expect(query).toMatchObject({ state: pending.state, iss: idp.issuer });
+    const result = await runScript({
+      fetch: s.fetch,
+      keychain,
+      now: s.env.clock.now,
+      query,
+      answer: answers((a) => {
+        expect(a.message).toBe(`Signed in to ${ORIGIN}.`);
+        expect(a.actions).toEqual(["Preview medium", "Preview large", "Sign in again", "Change server", "Remove settings"]);
+        return { action: 0 };
+      }),
+    });
+    const [exchange] = tokenRequests(result.requests);
+    expect(exchange!.method).toBe("POST");
+    expect(exchange!.headers["Content-Type"]).toBe("application/x-www-form-urlencoded");
+    expect(form(exchange!.body)).toEqual({
+      grant_type: "authorization_code",
+      code: query.code,
+      redirect_uri: REDIRECT,
+      client_id: "prana-native",
+      code_verifier: pending.verifier,
+      resource: RESOURCE,
+    });
+    expect(result.requests[1]!.url).toBe(`${ORIGIN}/api/v1/auth/session`);
+
+    expect(keychain.has(PENDING)).toBe(false);
+    const saved = stored(keychain);
     expect(saved).toMatchObject({
       origin: ORIGIN,
       clientId: "prana-native",
-      resource: ORIGIN,
+      resource: RESOURCE,
       tokenEndpoint: `${idp.issuer}/token`,
       expiresAt: s.env.clock.now.getTime() + 3600_000,
     });
@@ -546,6 +590,126 @@ describe("Running in the Scriptable app", () => {
       expect(v).not.toContain(saved.accessToken);
       expect(v).not.toContain(saved.refreshToken);
     }
+  });
+
+  it("a redirect that doesn't match the pending sign-in (other state, too old, or already used) says it expired", async () => {
+    const s = await server();
+    const cases: [string, (q: Record<string, string>) => Record<string, string>, Date][] = [
+      ["other state", (q) => ({ ...q, state: "someone-else" }), s.env.clock.now],
+      ["too old", (q) => q, new Date(s.env.clock.now.getTime() + 10 * 60_000 + 1000)],
+    ];
+    for (const [, alter, now] of cases) {
+      const { keychain, url } = await startSignIn(s);
+      const query = alter(await followSignIn(url));
+      const result = await runScript({
+        fetch: s.fetch,
+        keychain,
+        now,
+        query,
+        answer: answers((a) => {
+          expect([a.title, a.message]).toEqual(["Sign-in expired", "Sign-in expired, try again."]);
+          return { action: 0 };
+        }, serverPrompt()),
+      });
+      expect(tokenRequests(result.requests)).toEqual([]);
+      expect(keychain.has(KEY)).toBe(false);
+      expect(keychain.has(PENDING)).toBe(false);
+
+      // The pending sign-in is gone, so the same redirect can't be used again.
+      const again = await runScript({
+        fetch: s.fetch,
+        keychain,
+        now: s.env.clock.now,
+        query: await followSignIn(url),
+        answer: answers((a) => {
+          expect(a.title).toBe("Sign-in expired");
+          return { action: 0 };
+        }, serverPrompt("")),
+      });
+      expect(tokenRequests(again.requests)).toEqual([]);
+    }
+  });
+
+  it("an answer from another issuer is refused", async () => {
+    const s = await server();
+    const { keychain, url } = await startSignIn(s);
+    const query = { ...(await followSignIn(url)), iss: "https://evil.example.com" };
+    const result = await runScript({
+      fetch: s.fetch,
+      keychain,
+      now: s.env.clock.now,
+      query,
+      answer: answers((a) => {
+        expect([a.title, a.message]).toEqual(["Sign-in failed", "The answer came from a different sign-in server."]);
+        return { action: 0 };
+      }, serverPrompt()),
+    });
+    expect(tokenRequests(result.requests)).toEqual([]);
+    expect(keychain.has(KEY)).toBe(false);
+  });
+
+  it("access_denied says the sign-in was cancelled; other errors say it failed", async () => {
+    const s = await server();
+    for (const [error, title, message] of [
+      ["access_denied", "Sign-in cancelled", "You cancelled the sign-in."],
+      ["server_error", "Sign-in failed", "server_error"],
+    ]) {
+      const { keychain, url } = await startSignIn(s);
+      idp.failNextAuthorization(error!);
+      const query = await followSignIn(url);
+      expect(query.error).toBe(error);
+      const result = await runScript({
+        fetch: s.fetch,
+        keychain,
+        now: s.env.clock.now,
+        query,
+        answer: answers((a) => {
+          expect([a.title, a.message]).toEqual([title, message]);
+          return { action: 0 };
+        }, serverPrompt()),
+      });
+      expect(tokenRequests(result.requests)).toEqual([]);
+      expect(keychain.size).toBe(0);
+    }
+  });
+
+  it("an account the server doesn't allow (403) is not saved", async () => {
+    const s = await server({ allowedSubjects: ["someone-else"] });
+    const { keychain, url } = await startSignIn(s);
+    await runScript({
+      fetch: s.fetch,
+      keychain,
+      now: s.env.clock.now,
+      query: await followSignIn(url),
+      answer: answers((a) => {
+        expect([a.title, a.message]).toEqual(["Account not allowed", "tasks.example.com doesn't allow the account you signed in with."]);
+        return { action: 0 };
+      }, serverPrompt()),
+    });
+    expect(keychain.size).toBe(0);
+  });
+
+  it("without a refresh token, the widget works until the access token expires, then says it is signed out", async () => {
+    const s = await server();
+    seedTypicalDay(s.env.domain);
+    // A sign-in server that gives public clients no offline access.
+    const noRefresh: Fetch = async (url, init) => {
+      const r = await s.fetch(url, init);
+      if (r instanceof Error || url !== `${idp.issuer}/token`) return r;
+      const { refresh_token: _, ...rest } = JSON.parse(r.body) as Record<string, unknown>;
+      return { status: r.status, body: JSON.stringify(rest) };
+    };
+    const { keychain, url } = await startSignIn(s, { fetch: noRefresh });
+    await runScript({ fetch: noRefresh, keychain, now: s.env.clock.now, query: await followSignIn(url), answer: answers({ action: -1 }) });
+    expect(stored(keychain).refreshToken).toBeUndefined();
+
+    const fresh = await widgetFor(s, "medium", { fetch: noRefresh, keychain });
+    expect(rowNames(fresh.widget)).toEqual(["Do the line trimming", "Mow the lawn"]);
+
+    const later = await widgetFor(s, "medium", { fetch: noRefresh, keychain, files: fresh.files, now: new Date(s.env.clock.now.getTime() + 2 * 3600_000) });
+    expect(textContent(later.widget)).toContain("Signed out. Tap to sign in again.");
+    expect(later.requests).toEqual([]);
+    expect(stored(keychain)).toEqual({ origin: ORIGIN });
   });
 
   it("rejects an origin that isn't http(s) and an unreachable server, then lets you cancel", async () => {
@@ -564,156 +728,93 @@ describe("Running in the Scriptable app", () => {
           expect(a.message).toContain("offline");
           return { action: 0 };
         },
-        (a) => {
-          expect(a.fields[0]!.text).toBe(ORIGIN); // keeps what was typed
-          return { action: -1 };
-        },
+        serverPrompt(), // keeps what was typed
       ),
     });
     expect(result.keychain.size).toBe(0);
-    expect(result.widget).toBeNull();
-  });
-
-  it("a server without app sign-in says so before asking the sign-in server for a code", async () => {
-    const s = await server({ clientId: null });
-    const result = await runScript({
-      fetch: s.fetch,
-      answer: answers(
-        { action: 0, fields: [ORIGIN] },
-        (a) => {
-          expect([a.title, a.message]).toEqual(["Sign-in not set up", "This server isn't set up for app sign-in."]);
-          return { action: 0 };
-        },
-        { action: -1 },
-      ),
-    });
-    expect(deviceRequests(result.requests)).toEqual([]);
-    expect(result.keychain.size).toBe(0);
-  });
-
-  it("an account the server doesn't allow is not saved", async () => {
-    const s = await server({ allowedSubjects: ["someone-else"] });
-    const result = await runScript({
-      fetch: s.fetch,
-      answer: answers(
-        { action: 0, fields: [ORIGIN] },
-        { action: 1 },
-        (a) => {
-          expect([a.title, a.message]).toEqual(["Account not allowed", "tasks.example.com doesn't allow the account you signed in with."]);
-          return { action: 0 };
-        },
-        { action: -1 },
-      ),
-    });
-    expect(result.keychain.size).toBe(0);
-  });
-
-  it("an expired code gets a new one; a denied request goes back to the server form", async () => {
-    const s = await server();
-    const result = await runScript({
-      fetch: withDevicePolls(s.fetch, ["expired_token", "access_denied"]),
-      answer: answers(
-        { action: 0, fields: [ORIGIN] },
-        { action: 1 },
-        (a) => {
-          expect([a.title, a.message]).toEqual(["Code expired", "The sign-in code expired. Try again with a new one."]);
-          return { action: 0 };
-        },
-        (a) => {
-          expect(a.title).toBe("Sign in");
-          return { action: 1 };
-        },
-        (a) => {
-          expect([a.title, a.message]).toEqual(["Sign-in denied", "The request was denied on the sign-in page."]);
-          return { action: 0 };
-        },
-        (a) => {
-          expect(a.title).toBe("Connect to prana-bindu");
-          return { action: -1 };
-        },
-      ),
-    });
-    expect(deviceRequests(result.requests)).toHaveLength(2);
     expect(result.opened).toEqual([]);
-    expect(result.keychain.size).toBe(0);
   });
 
-  it("still waiting after a minute: asks again, then signs in once approved", async () => {
-    const s = await server();
-    const result = await runScript({
-      fetch: withDevicePolls(s.fetch, Array<string>(60).fill("authorization_pending")),
-      now: s.env.clock.now,
+  it("a server without app sign-in, or a sign-in server without S256 PKCE, says so without opening Safari", async () => {
+    const unset = await server({ clientId: null });
+    const a = await runScript({
+      fetch: unset.fetch,
       answer: answers(
         { action: 0, fields: [ORIGIN] },
-        { action: 1 },
-        (a) => {
-          expect(a.title).toBe("Sign in");
-          expect(a.message).toMatch(/^Not approved yet\. Tap Open sign-in page/);
-          return { action: 1 };
+        (alert) => {
+          expect([alert.title, alert.message]).toEqual(["Sign-in not set up", "This server isn't set up for app sign-in."]);
+          return { action: 0 };
         },
-        { action: -1 },
+        serverPrompt(),
       ),
     });
-    expect(tokenRequests(result.requests)).toHaveLength(61);
-    expect(result.timers).toEqual(Array<number>(60).fill(1000));
-    expect(stored(result.keychain).accessToken).toEqual(expect.any(String));
+    expect(a.opened).toEqual([]);
+
+    const s = await server();
+    const plainOnly: Fetch = async (url, init) => {
+      const r = await s.fetch(url, init);
+      if (r instanceof Error || !url.endsWith("/.well-known/openid-configuration")) return r;
+      return { status: r.status, body: JSON.stringify({ ...JSON.parse(r.body), code_challenge_methods_supported: ["plain"] }) };
+    };
+    const b = await runScript({
+      fetch: plainOnly,
+      answer: answers(
+        { action: 0, fields: [ORIGIN] },
+        (alert) => {
+          expect([alert.title, alert.message]).toEqual(["Sign-in not supported", `The sign-in server ${idp.issuer.slice(7)} doesn't support PKCE with S256.`]);
+          return { action: 0 };
+        },
+        serverPrompt(),
+      ),
+    });
+    expect(b.opened).toEqual([]);
+    expect(b.keychain.size).toBe(0);
   });
 
-  it("Sign in again replaces the tokens; a cancelled Change server keeps them; Remove settings clears the Keychain and cache", async () => {
+  it("menu: a cancelled Change server keeps the session; Sign in again opens Safari; Remove settings clears the Keychain and cache", async () => {
     const s = await server();
     seedTypicalDay(s.env.domain);
     const { files } = await widgetFor(s, "medium");
     const keychain = configured(s);
-    await runScript({
+    const before = keychain.get(KEY);
+    const result = await runScript({
       fetch: s.fetch,
       keychain,
       files,
       now: s.env.clock.now,
       answer: answers(
+        { action: 3 },
+        (a) => {
+          expect(a.message).toBe(CONNECT);
+          return serverPrompt()(a);
+        },
         (a) => {
           expect(a.message).toBe(`Signed in to ${ORIGIN}.`);
           return { action: 2 };
         },
-        (a) => {
-          expect(a.title).toBe("Sign in");
-          return { action: 1 };
-        },
-        { action: 3 },
-        (a) => {
-          expect(a.title).toBe("Connect to prana-bindu");
-          expect(a.message).toBe(CONNECT);
-          expect(a.fields[0]!.text).toBe(ORIGIN);
-          return { action: -1 };
-        },
-        { action: -1 },
       ),
     });
-    const after = stored(keychain);
-    expect(after.origin).toBe(ORIGIN);
-    expect(after.accessToken).not.toBe(s.tokens.access_token);
-    expect(after.refreshToken).not.toBe(s.tokens.refresh_token);
+    expect(result.opened).toHaveLength(1);
+    expect(keychain.get(KEY)).toBe(before); // until the new sign-in finishes
+    expect(keychain.has(PENDING)).toBe(true);
 
     const removed = await runScript({ fetch: s.fetch, keychain, files, answer: answers({ action: 4 }) });
-    expect(removed.keychain.has(KEY)).toBe(false);
+    expect(removed.keychain.size).toBe(0);
     expect(removed.files.has(CACHE)).toBe(false);
   });
 
-  it("after being signed out, starts at the server form, filled in, and signs in again", async () => {
+  it("after being signed out, starts at the server form, filled in", async () => {
     const s = await server();
     const keychain = new Map([[KEY, JSON.stringify({ origin: ORIGIN })]]);
-    await runScript({
+    const result = await runScript({
       fetch: s.fetch,
       keychain,
-      answer: answers(
-        (a) => {
-          expect(a.message).toBe("Signed out of tasks.example.com. Sign in again to keep the widget up to date.");
-          expect(a.fields[0]!.text).toBe(ORIGIN);
-          return { action: 0 };
-        },
-        { action: 1 },
-        { action: -1 },
-      ),
+      answer: answers((a) => {
+        expect(a.message).toBe("Signed out of tasks.example.com. Sign in again to keep the widget up to date.");
+        expect(a.fields[0]!.text).toBe(ORIGIN);
+        return { action: 0 };
+      }),
     });
-    expect(stored(keychain)).toMatchObject({ origin: ORIGIN, clientId: "prana-native", accessToken: expect.any(String) });
+    expect(result.opened).toHaveLength(1);
   });
 });

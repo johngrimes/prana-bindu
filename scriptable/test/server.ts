@@ -1,5 +1,6 @@
 // A minimal prana-bindu resource server for the widget's tests and previews: the real REST routes behind a bearer
-// check of access tokens issued by the fake IdP (test/fake-idp.ts), plus the public `GET /api/v1/auth/config`.
+// check of access tokens issued by the fake IdP (test/fake-idp.ts) for `<origin>` or `<origin>/mcp`, plus the public
+// `GET /api/v1/auth/config` and `GET /api/v1/auth/session`.
 import { Hono } from "hono";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { Domain } from "../../src/domain/index.js";
@@ -31,14 +32,19 @@ export function mockPrana(o: MockPranaOptions): MockPrana {
   const revoked = new Set<string>();
   const app = new Hono();
   app.get("/api/v1/auth/config", (c) =>
-    c.json({ issuer: o.issuer, clientId: o.clientId === undefined ? "prana-native" : o.clientId, resource: o.origin, scopes: "openid offline_access" }),
+    c.json({
+      issuer: o.issuer,
+      clientId: o.clientId === undefined ? "prana-native" : o.clientId,
+      resource: `${o.origin}/mcp`,
+      scopes: "openid offline_access",
+    }),
   );
   app.use("/api/v1/*", async (c, next) => {
     const token = /^Bearer\s+(\S+)$/i.exec(c.req.header("Authorization") ?? "")?.[1];
     let sub: string | undefined;
     if (token && !revoked.has(token)) {
       try {
-        sub = (await jwtVerify(token, jwks, { issuer: o.issuer, audience: o.origin })).payload.sub;
+        sub = (await jwtVerify(token, jwks, { issuer: o.issuer, audience: [o.origin, `${o.origin}/mcp`] })).payload.sub;
       } catch {
         // Invalid, expired or for another audience.
       }
@@ -47,6 +53,7 @@ export function mockPrana(o: MockPranaOptions): MockPrana {
     if (!allowed.has(sub)) return errorResponse(c, 403, "forbidden", "This account is not allowed");
     await next();
   });
+  app.get("/api/v1/auth/session", (c) => c.json({ authenticated: true, via: "bearer" }));
   app.route("/api/v1", createApiRoutes({ domain: o.domain, blobStore: o.blobStore, runImport: () => Promise.reject(new Error("not used")) }));
 
   const fetch: Fetch = async (url, init) => {

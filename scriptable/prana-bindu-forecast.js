@@ -6,17 +6,17 @@
  * prana-bindu Forecast widget for Scriptable (https://scriptable.app), medium and large sizes.
  *
  * A strip of Past, Today, the next four days and Future with item counts and one dot per due item, then Today's items.
- * Run the script in the Scriptable app first: it asks for your server, signs you in with your sign-in server (the
- * OAuth device authorization grant) and keeps the tokens in the iOS Keychain. See "Scriptable widget" in the
- * prana-bindu README.
+ * Run the script in the Scriptable app first: it asks for your server and opens your sign-in server's page in Safari
+ * (OAuth authorization code with PKCE). After you sign in, the page sends you back to Scriptable, which runs the
+ * script again to finish. The tokens are kept in the iOS Keychain. See "Scriptable widget" in the prana-bindu README.
  */
 
 const KEYCHAIN_KEY = "prana-bindu-widget";
+/** A sign-in started in Safari: { origin, issuer, state, verifier, clientId, resource, tokenEndpoint, redirectUri, createdAt }. */
+const PENDING_KEY = "prana-bindu-widget-sign-in";
+const PENDING_TTL_MS = 10 * 60000;
 /** Refresh the access token when it expires within this time. */
 const EXPIRY_MARGIN_MS = 60000;
-/** Sign-in: how long to wait for approval after the user returns before asking again. */
-const POLL_WINDOW_SECONDS = 60;
-const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 const CACHE_FILE = "prana-bindu-widget-cache.json";
 /** Today plus the next four days; the API adds the Past and Future columns. */
 const DAYS = 5;
@@ -590,7 +590,66 @@ async function notify(title, message) {
   await a.presentAlert();
 }
 
-const sleep = (seconds) => new Promise((resolve) => Timer.schedule(seconds * 1000, false, resolve));
+// --- Sign-in: authorization code with PKCE, through Safari and back --------------------------------------------------
+
+const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+const SHA256_K = [
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01,
+  0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc,
+  0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
+  0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08,
+  0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+  0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+
+/** SHA-256 of an ASCII string, as bytes. Scriptable has no Web Crypto. */
+function sha256(ascii) {
+  const bytes = Array.from(ascii, (c) => c.charCodeAt(0));
+  const bits = bytes.length * 8;
+  bytes.push(0x80);
+  while (bytes.length % 64 !== 56) bytes.push(0);
+  for (let i = 7; i >= 0; i--) bytes.push(Math.floor(bits / 2 ** (i * 8)) & 0xff);
+  const h = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  const w = new Array(64);
+  for (let off = 0; off < bytes.length; off += 64) {
+    for (let i = 0; i < 16; i++) {
+      const j = off + i * 4;
+      w[i] = (bytes[j] << 24) | (bytes[j + 1] << 16) | (bytes[j + 2] << 8) | bytes[j + 3];
+    }
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+    }
+    let [a, b, c, d, e, f, g, k] = h;
+    for (let i = 0; i < 64; i++) {
+      const t1 = (k + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + SHA256_K[i] + w[i]) | 0;
+      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      k = g;
+      g = f;
+      f = e;
+      e = (d + t1) | 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (t1 + t2) | 0;
+    }
+    [a, b, c, d, e, f, g, k].forEach((v, i) => (h[i] = (h[i] + v) | 0));
+  }
+  return h.flatMap((v) => [(v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff]);
+}
+
+function base64url(bytes) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 3) {
+    const n = (bytes[i] << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0);
+    const chars = Math.min(4, Math.ceil(((bytes.length - i) * 8) / 6));
+    for (let j = 0; j < chars; j++) out += alphabet[(n >>> (18 - j * 6)) & 63];
+  }
+  return out;
+}
 
 /** prana-bindu's sign-in settings (GET /api/v1/auth/config), then its sign-in server's metadata. */
 async function discover(origin) {
@@ -606,83 +665,110 @@ async function discover(origin) {
   let meta = null;
   for (const path of ["/.well-known/openid-configuration", "/.well-known/oauth-authorization-server"]) {
     const m = await send(`${issuer}${path}`);
-    if (m.status === 200 && m.json?.token_endpoint) {
+    if (m.status === 200 && m.json?.authorization_endpoint && m.json?.token_endpoint) {
       meta = m.json;
       break;
     }
   }
   if (!meta) throw problem("Sign-in failed", `Can't read the settings of the sign-in server ${hostOf(issuer)}.`);
-  if (!meta.device_authorization_endpoint) {
-    throw problem("Sign-in not supported", `The sign-in server ${hostOf(issuer)} doesn't support signing in with a code.`);
+  const methods = meta.code_challenge_methods_supported;
+  if (Array.isArray(methods) && !methods.includes("S256")) {
+    throw problem("Sign-in not supported", `The sign-in server ${hostOf(issuer)} doesn't support PKCE with S256.`);
   }
   return {
+    issuer: meta.issuer ?? res.json.issuer,
     clientId,
     resource,
     scope: scopes ?? "openid offline_access",
+    authorizationEndpoint: meta.authorization_endpoint,
     tokenEndpoint: meta.token_endpoint,
-    deviceEndpoint: meta.device_authorization_endpoint,
   };
 }
 
 /**
- * Shows the user code and the sign-in page, then polls the token endpoint (RFC 8628). Returns the tokens, "expired"
- * when the code expired, or null when the user cancels.
+ * Starts signing in to `origin`: keeps the pending sign-in in the Keychain and opens the sign-in page in Safari, which
+ * sends the browser back to this script (`scriptable:///run/<name>?code=…&state=…`). Returns whether Safari opened.
  */
-async function approve(idp, grant) {
-  let interval = Math.max(1, grant.interval ?? 5);
-  const page = grant.verification_uri_complete ?? grant.verification_uri;
-  let note = "";
-  for (;;) {
-    const a = new Alert();
-    a.title = "Sign in";
-    a.message =
-      `${note}Tap Open sign-in page, sign in and approve prana-bindu. ` +
-      (grant.verification_uri_complete ? `Check that the page shows the code ${grant.user_code}.` : `Enter the code ${grant.user_code}.`) +
-      `\n\nOr open ${grant.verification_uri} on another device, enter the code there, then tap I've approved it.`;
-    a.addAction("Open sign-in page");
-    a.addAction("I've approved it");
-    a.addCancelAction("Cancel");
-    const choice = await a.presentAlert();
-    if (choice === -1) return null;
-    if (choice === 0) await Safari.openInApp(page, false);
-
-    for (let waited = 0; waited < POLL_WINDOW_SECONDS; waited += interval) {
-      const res = await send(idp.tokenEndpoint, {
-        method: "POST",
-        form: { grant_type: DEVICE_CODE_GRANT, device_code: grant.device_code, client_id: idp.clientId, resource: idp.resource },
-      });
-      if (res.status === 200 && res.json?.access_token) return res.json;
-      const error = res.json?.error;
-      if (error === "expired_token") return "expired";
-      if (error === "access_denied") throw problem("Sign-in denied", "The request was denied on the sign-in page.");
-      if (error === "slow_down") interval += 5;
-      else if (error !== "authorization_pending") throw problem("Sign-in failed", oauthMessage(res));
-      await sleep(interval);
-    }
-    note = "Not approved yet. ";
+async function startSignIn(origin) {
+  try {
+    const idp = await discover(origin);
+    const state = UUID.string();
+    const verifier = [UUID.string(), UUID.string(), UUID.string()].join("").replace(/-/g, "");
+    const redirectUri = `scriptable:///run/${encodeURIComponent(Script.name())}`;
+    const query = {
+      response_type: "code",
+      client_id: idp.clientId,
+      redirect_uri: redirectUri,
+      scope: idp.scope,
+      state,
+      code_challenge: base64url(sha256(verifier)),
+      code_challenge_method: "S256",
+      resource: idp.resource,
+    };
+    const qs = Object.entries(query)
+      .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+      .join("&");
+    const pending = {
+      origin,
+      issuer: idp.issuer,
+      state,
+      verifier,
+      clientId: idp.clientId,
+      resource: idp.resource,
+      tokenEndpoint: idp.tokenEndpoint,
+      redirectUri,
+      createdAt: Date.now(),
+    };
+    Keychain.set(PENDING_KEY, JSON.stringify(pending));
+    Safari.open(`${idp.authorizationEndpoint}${idp.authorizationEndpoint.includes("?") ? "&" : "?"}${qs}`);
+    return true;
+  } catch (err) {
+    await notify(err.title ?? "Sign-in failed", err.message);
+    return false;
   }
 }
 
-/** Signs in to `origin` with the device authorization grant. Saves and returns the session, or null. */
-async function signIn(origin) {
-  const host = hostOf(origin);
+/** Takes the pending sign-in out of the Keychain; each one is used at most once. */
+function takePending() {
+  if (!Keychain.contains(PENDING_KEY)) return null;
+  let pending = null;
   try {
-    const idp = await discover(origin);
-    let tokens;
-    for (;;) {
-      const res = await send(idp.deviceEndpoint, {
-        method: "POST",
-        form: { client_id: idp.clientId, scope: idp.scope, resource: idp.resource },
-      });
-      if (res.status !== 200 || !res.json?.device_code) throw problem("Sign-in failed", oauthMessage(res));
-      tokens = await approve(idp, res.json);
-      if (tokens !== "expired") break;
-      await notify("Code expired", "The sign-in code expired. Try again with a new one.");
+    pending = JSON.parse(Keychain.get(PENDING_KEY));
+  } catch {
+    // Unreadable: treated as missing.
+  }
+  Keychain.remove(PENDING_KEY);
+  return pending;
+}
+
+/** Finishes a sign-in when the sign-in page sends the browser back here. Saves and returns the session, or null. */
+async function finishSignIn(query, pending) {
+  try {
+    if (!pending || query.state !== pending.state || Date.now() - pending.createdAt > PENDING_TTL_MS) {
+      throw problem("Sign-in expired", "Sign-in expired, try again.");
     }
-    if (!tokens) return null;
-    const session = { origin, clientId: idp.clientId, resource: idp.resource, tokenEndpoint: idp.tokenEndpoint };
-    applyTokens(session, tokens);
-    const check = await send(`${origin}/api/v1/settings`, { headers: { Authorization: `Bearer ${session.accessToken}` } });
+    if (query.error === "access_denied") throw problem("Sign-in cancelled", "You cancelled the sign-in.");
+    if (query.error) throw problem("Sign-in failed", query.error_description ?? query.error);
+    if (query.iss !== undefined && query.iss !== pending.issuer) {
+      throw problem("Sign-in failed", "The answer came from a different sign-in server.");
+    }
+    const { origin } = pending;
+    const host = hostOf(origin);
+    const res = await send(pending.tokenEndpoint, {
+      method: "POST",
+      form: {
+        grant_type: "authorization_code",
+        code: query.code ?? "",
+        redirect_uri: pending.redirectUri,
+        client_id: pending.clientId,
+        code_verifier: pending.verifier,
+        resource: pending.resource,
+      },
+    });
+    if (res.status !== 200 || !res.json?.access_token) throw problem("Sign-in failed", oauthMessage(res));
+    const session = { origin, clientId: pending.clientId, resource: pending.resource, tokenEndpoint: pending.tokenEndpoint };
+    applyTokens(session, res.json);
+    const check = await send(`${origin}/api/v1/auth/session`, { headers: { Authorization: `Bearer ${session.accessToken}` } });
     if (check.status === 401) throw problem("Sign-in failed", `${host} didn't accept the sign-in.`);
     if (check.status === 403) throw problem("Account not allowed", `${host} doesn't allow the account you signed in with.`);
     if (check.status < 200 || check.status >= 300) throw problem(`Can't reach ${host}`, `The server answered HTTP ${check.status}.`);
@@ -694,7 +780,7 @@ async function signIn(origin) {
   }
 }
 
-/** Asks for the server and signs in until that works (returning the session) or the user cancels. */
+/** Asks for the server until the sign-in page opens (true) or the user cancels (false). */
 async function promptServer(origin, message) {
   for (;;) {
     const a = new Alert();
@@ -703,26 +789,34 @@ async function promptServer(origin, message) {
     a.addTextField("https://tasks.example.com", origin);
     a.addAction("Sign in");
     a.addCancelAction("Cancel");
-    if ((await a.presentAlert()) === -1) return null;
+    if ((await a.presentAlert()) === -1) return false;
     origin = a.textFieldValue(0).trim().replace(/\/+$/, "");
     if (!/^https?:\/\/[^/\s?#]+$/i.test(origin)) {
       await notify("Invalid server URL", "Enter the address you open prana-bindu at, such as https://tasks.example.com.");
       continue;
     }
-    const session = await signIn(origin);
-    if (session) return session;
+    if (await startSignIn(origin)) return true;
   }
 }
 
-const CONNECT_MESSAGE = "Enter the address you open prana-bindu at, then sign in.";
+const CONNECT_MESSAGE = "Enter the address you open prana-bindu at, then sign in. Safari opens your sign-in page and comes back here.";
 
 async function runInApp() {
+  const query = args.queryParameters ?? {};
   const saved = readSettings();
-  let session =
-    saved && signedIn(saved)
-      ? saved
-      : await promptServer(saved?.origin ?? "", saved ? `Signed out of ${hostOf(saved.origin)}. Sign in again to keep the widget up to date.` : CONNECT_MESSAGE);
-  while (session) {
+  let session = saved && signedIn(saved) ? saved : null;
+  let origin = saved?.origin ?? "";
+  if (query.code !== undefined || query.error !== undefined) {
+    const pending = takePending();
+    if (pending?.origin) origin = pending.origin;
+    session = (await finishSignIn(query, pending)) ?? session;
+  }
+  if (!session) {
+    // Either Safari opens the sign-in page, which runs this script again, or the user cancelled.
+    await promptServer(origin, saved ? `Signed out of ${hostOf(saved.origin)}. Sign in again to keep the widget up to date.` : CONNECT_MESSAGE);
+    return;
+  }
+  for (;;) {
     const menu = new Alert();
     menu.title = "prana-bindu Forecast";
     menu.message = `Signed in to ${session.origin}.`;
@@ -736,15 +830,16 @@ async function runInApp() {
     if (choice === 0) return (await buildWidget("medium", session)).presentMedium();
     if (choice === 1) return (await buildWidget("large", session)).presentLarge();
     if (choice === 2) {
-      session = (await signIn(session.origin)) ?? session;
+      if (await startSignIn(session.origin)) return;
       continue;
     }
     if (choice === 3) {
-      session = (await promptServer(session.origin, CONNECT_MESSAGE)) ?? session;
+      if (await promptServer(session.origin, CONNECT_MESSAGE)) return;
       continue;
     }
     if (choice === 4) {
       Keychain.remove(KEYCHAIN_KEY);
+      Keychain.remove(PENDING_KEY);
       if (FileManager.local().fileExists(cachePath())) FileManager.local().remove(cachePath());
     }
     return;

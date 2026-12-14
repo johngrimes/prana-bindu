@@ -51,7 +51,7 @@ test("access tokens from the sign-in server work on the REST API and /mcp", asyn
   const anon = await playwright.request.newContext();
   const tokens = (await idpControl(anon, "tokens", { aud: baseURL! })) as { access_token: string };
   const config = await (await anon.get(`${baseURL}/api/v1/auth/config`)).json();
-  expect(config).toEqual({ issuer: ISSUER, clientId: "prana-native", resource: baseURL, scopes: "openid offline_access" });
+  expect(config).toEqual({ issuer: ISSUER, clientId: "prana-native", resource: `${baseURL}/mcp`, scopes: "openid offline_access" });
   const bearer = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { Authorization: `Bearer ${tokens.access_token}` } });
   expect((await bearer.get("/api/v1/settings")).status()).toBe(200);
   const mcp = await bearer.post("/mcp", {

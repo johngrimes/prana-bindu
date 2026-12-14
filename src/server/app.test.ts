@@ -108,7 +108,7 @@ describe("createApp", () => {
     it("publishes the sign-in configuration for native clients", async () => {
       const res = await app.request("/api/v1/auth/config");
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ issuer: idp.issuer, clientId: "prana-native", resource: ORIGIN, scopes: "openid offline_access" });
+      expect(await res.json()).toEqual({ issuer: idp.issuer, clientId: "prana-native", resource: `${ORIGIN}/mcp`, scopes: "openid offline_access" });
     });
 
     it("publishes protected resource metadata naming the sign-in server, for the origin and for /mcp", async () => {

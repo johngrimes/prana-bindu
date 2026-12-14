@@ -17,7 +17,7 @@ Deploys [prana-bindu](../../README.md), a single-user task manager. One Node pro
 - Helm 3.
 - A prana-bindu image. Build it from the repository root with `docker build -t prana-bindu .` and push it to a registry your cluster can pull from.
 - A storage class for persistence, if you enable it.
-- An OAuth 2.0 / OpenID Connect sign-in server, such as [Signet](https://github.com/go-signet), with prana-bindu's clients registered. See [Sign-in](../../README.md#sign-in).
+- An OAuth 2.0 / OpenID Connect sign-in server, such as [Signet](https://github.com/aehrc/signet), with prana-bindu's clients registered. See [Sign-in](../../README.md#sign-in).
 - For anything other than `http://localhost`, a TLS-terminating ingress or load balancer.
 
 ## Installation
