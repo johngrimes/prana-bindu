@@ -20,7 +20,8 @@ public struct AuthConfig: Codable, Sendable, Hashable {
     public var issuer: String
     /// The public client id for native apps, or nil when the server has none (the app then can't sign in).
     public var clientId: String?
-    /// The server's origin as it names itself; sent as `resource` and becomes the access token's audience.
+    /// The resource the server publishes in `/auth/config` (`<origin>/mcp`); sent as `resource` and becomes the
+    /// access token's audience.
     public var resource: String
     /// Scopes to ask for.
     public var scopes: String?

@@ -19,7 +19,7 @@ public struct Credentials: Codable, Sendable, Hashable {
     public var tokenEndpoint: URL
     /// The server's public (native) client id.
     public var clientId: String
-    /// The resource (the server's origin as it names itself) sent with token requests.
+    /// The resource published by the server's `/auth/config` (`<origin>/mcp`), sent with token requests.
     public var resource: String
 
     /// Creates credentials.

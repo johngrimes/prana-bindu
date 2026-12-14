@@ -9,7 +9,7 @@ A single-user, mobile-first task manager with projects, tags, perspectives, Fore
 - a **Scriptable widget** for the iOS home screen, for people who don't install the app,
 - **Mail Drop**: email a secret address to add an inbox item (needs a Fastmail account).
 
-One Node process serves the web app, the API (`/api/v1`) and MCP (`/mcp`). Data lives in SQLite; attachments go to the local filesystem or to any S3-compatible object store. Sign-in is handled by an OAuth 2.0 / OpenID Connect server that you run, such as [Signet](https://github.com/go-signet): see [Sign-in](#sign-in).
+One Node process serves the web app, the API (`/api/v1`) and MCP (`/mcp`). Data lives in SQLite; attachments go to the local filesystem or to any S3-compatible object store. Sign-in is handled by an OAuth 2.0 / OpenID Connect server that you run, such as [Signet](https://github.com/aehrc/signet): see [Sign-in](#sign-in).
 
 Specification: [`docs/spec.md`](docs/spec.md). Architecture: [`docs/plan.md`](docs/plan.md).
 
@@ -112,7 +112,7 @@ Opening prana-bindu while signed out takes you to the sign-in server and back. T
 - OpenAPI 3.1 document: `<origin>/api/v1/openapi.json` (public)
 - Errors: `{"error": {"code": "...", "message": "...", "details": ...}}`
 
-Send an access token from the sign-in server, requested with `resource=<origin>/mcp`. `GET /api/v1/auth/config` (public) names the sign-in server, the apps' client id and the resource. A script can use the client credentials grant of a client of its own, if the sign-in server allows it (then add that client's `sub` to `PRANA_OIDC_ALLOWED_SUBJECTS`):
+Send an access token from the sign-in server, requested with `resource=<origin>/mcp`. `GET /api/v1/auth/config` (public) names the sign-in server, the apps' client id and the resource. A script can use the client credentials grant of a client of its own, if the sign-in server allows it (then add that client's `sub` to `PRANA_OIDC_ALLOWED_SUBJECTS`). On Signet, enable the endpoint's "Client credentials" capability and allow the client the scope it requests:
 
 ```sh
 TOKEN=$(curl -s -u my-script:secret -d grant_type=client_credentials -d scope=openid \
