@@ -20,6 +20,8 @@ struct TokenManagerTests {
             var tokenRequests: [[String: String]] = []
             var apiAuthorizations: [String] = []
             var tokenFailure: StubResponse?
+            /// The API rejects every token, including freshly refreshed ones.
+            var apiRejectsAll = false
         }
 
         let state = Mutex(State())
@@ -40,7 +42,7 @@ struct TokenManagerTests {
                 }
                 let authorization = request.headers["Authorization"] ?? ""
                 state.apiAuthorizations.append(authorization)
-                guard authorization == "Bearer \(state.access)" else {
+                guard !state.apiRejectsAll, authorization == "Bearer \(state.access)" else {
                     return .json(#"{"error":{"code":"invalid_token","message":"The access token has expired"}}"#, status: 401)
                 }
                 return .json(#"{"canUndo":false,"canRedo":false,"undoLabel":null,"redoLabel":null,"undoId":null,"redoId":null}"#)
@@ -108,7 +110,7 @@ struct TokenManagerTests {
 
     @Test func a401AfterTheRefreshIsNotRetriedAgain() async throws {
         let (server, origin, _, manager) = setUp()
-        server.rotateAccess(to: "never-issued")
+        server.state.withLock { $0.apiRejectsAll = true }
         await #expect(throws: APIError.unauthorized(message: "The access token has expired")) {
             _ = try await client(origin, manager).send(Endpoints.history())
         }
