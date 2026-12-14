@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { OpenAPIHono } from "@hono/zod-openapi";
+import { SignJWT, UnsecuredJWT } from "jose";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { startFakeIdp, type FakeIdp } from "../../../test/fake-idp.js";
 import type { OidcConfig } from "../../config.js";
@@ -273,6 +274,8 @@ describe("auth", () => {
         "refresh token type": await idp.sign({ ...claims, type: "refresh" }),
         "ID token": (await idp.mint({ aud: ORIGIN })).id_token!,
         "no expiry": await idp.sign({ iss: idp.issuer, sub: "user-1", aud: ORIGIN }),
+        "HS256 signed": await new SignJWT(claims).setProtectedHeader({ alg: "HS256" }).sign(new TextEncoder().encode("x".repeat(32))),
+        "alg none": new UnsecuredJWT(claims).encode(),
         garbage: "not-a-jwt",
       };
       for (const [label, token] of Object.entries(rejected)) {

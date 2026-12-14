@@ -138,7 +138,14 @@ export class AuthService {
         try {
           return await remote(header, token);
         } catch (err) {
-          if (err instanceof errors.JWKSNoMatchingKey || err instanceof errors.JWKSMultipleMatchingKeys) throw err;
+          // Retrieval failures only: network errors (not JOSE errors), timeouts, malformed sets and non-200 answers
+          // (a plain JOSEError). Anything else, such as an unsupported `alg` or no matching key, is the token's fault.
+          const retrieval =
+            !(err instanceof errors.JOSEError) ||
+            err instanceof errors.JWKSTimeout ||
+            err instanceof errors.JWKSInvalid ||
+            err.code === errors.JOSEError.code;
+          if (!retrieval) throw err;
           throw new AuthError("idp_unavailable", `The sign-in server's signing keys could not be fetched: ${(err as Error).message}`, 502);
         }
       };
