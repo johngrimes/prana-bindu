@@ -38,17 +38,20 @@ public final class AppStore {
     // MARK: Configuration
 
     @ObservationIgnored public let credentialStore: any CredentialStore
+    /// Keeps the token set in `credentialStore` fresh.
+    @ObservationIgnored public let tokens: TokenManager
     @ObservationIgnored private let session: URLSession
     @ObservationIgnored let sleep: @Sendable (Duration) async -> Void
     @ObservationIgnored let now: @Sendable () -> Date
 
     // MARK: Observable state
 
-    /// The signed-in server and token, or nil when signed out.
+    /// The signed-in server and the token set saved at sign-in, or nil when signed out. Refreshed tokens live in
+    /// `credentialStore` (`tokens` reads them from there); use this for the server and whether signed in.
     public private(set) var credentials: Credentials?
-    /// Shown on the sign-in screen after being signed out by the server ("Token rejected").
+    /// Shown on the sign-in screen after being signed out by the server ("Signed out: sign in again").
     public private(set) var signInMessage: String?
-    /// The server last signed in to (kept after signing out, so sign-in offers it again; the token is not kept).
+    /// The server last signed in to (kept after signing out, so sign-in offers it again; the tokens are not kept).
     public private(set) var lastOrigin: URL?
     /// Last server data.
     public private(set) var base = CacheState()
@@ -75,13 +78,15 @@ public final class AppStore {
     @ObservationIgnored private var nextToastId = 0
     private static let maxCachedContents = 12
 
-    /// Creates a store, signed in when `credentialStore` holds credentials.
+    /// Creates a store, signed in when `credentialStore` holds credentials. `refreshLock` serialises token refreshes
+    /// with the app's extensions.
     public init(
-        credentialStore: any CredentialStore, session: URLSession = .shared,
+        credentialStore: any CredentialStore, session: URLSession = .shared, refreshLock: RefreshLock = .shared(),
         sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) },
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.credentialStore = credentialStore
+        self.tokens = TokenManager(store: credentialStore, lock: refreshLock, session: session, now: now)
         self.session = session
         self.sleep = sleep
         self.now = now
@@ -106,7 +111,7 @@ public final class AppStore {
 
     /// The API client for the signed-in server, or nil when signed out.
     public var client: APIClient? {
-        credentials.map { APIClient(origin: $0.origin, token: $0.token, session: session) }
+        credentials.map { APIClient(origin: $0.origin, tokens: tokens, session: session) }
     }
 
     /// Whether credentials are present.
@@ -156,20 +161,38 @@ public final class AppStore {
 
     // MARK: Sign-in
 
-    /// Validates the token with `GET /settings`, then saves the credentials and loads the shared lists. Throws (and
-    /// saves nothing) when the server rejects the token or cannot be reached.
-    public func signIn(origin: URL, token: String) async throws(APIError) {
-        let client = APIClient(origin: origin, token: token, session: session)
-        let settings = try await client.send(Endpoints.settings()).value
-        let credentials = Credentials(origin: origin, token: token)
+    /// Signs in at `origin` through the server's OAuth provider (`authorize` shows the provider's page), then checks
+    /// and saves the token set as `signIn(_:)` does.
+    public func signIn(origin: URL, authorize: OAuthClient.Authorize) async throws(SignInError) {
+        let credentials = try await OAuthClient(session: session).signIn(origin: origin, now: now, authorize: authorize)
+        try await signIn(credentials)
+    }
+
+    /// Checks the token set with `GET /auth/session` and `GET /settings`, then saves it and loads the shared lists.
+    /// Throws (and saves nothing) when the server rejects the token, refuses the account (403) or can't be reached.
+    public func signIn(_ credentials: Credentials) async throws(SignInError) {
+        let client = APIClient(origin: credentials.origin, token: credentials.accessToken, session: session)
+        let settings: Settings
+        do throws(APIError) {
+            _ = try await client.send(Endpoints.session())
+            settings = try await client.send(Endpoints.settings()).value
+        } catch {
+            switch error {
+            case .server(403, _, _): throw .forbidden
+            case .unauthorized(let message): throw .rejected(message)
+            case .transport(let message): throw .unreachable(message)
+            case .cancelled: throw .cancelled
+            default: throw .rejected(error.message)
+            }
+        }
         do {
             try credentialStore.save(credentials)
         } catch {
             // Still signed in for this session; the next launch asks again.
-            toast("Couldn't save the token in the Keychain.", kind: .error)
+            toast("Couldn't save the sign-in in the Keychain.", kind: .error)
         }
         self.credentials = credentials
-        lastOrigin = origin
+        lastOrigin = credentials.origin
         signInMessage = nil
         updateBase {
             $0 = CacheState()
@@ -185,11 +208,12 @@ public final class AppStore {
         clearSession(message: nil)
     }
 
-    /// The server rejected the token: back to the sign-in screen with a message.
+    /// The server rejected the token even after a refresh, or the refresh token was rejected: back to the sign-in
+    /// screen with a message.
     func handleUnauthorized() {
         guard credentials != nil else { return }
         credentialStore.delete()
-        clearSession(message: "Token rejected")
+        clearSession(message: TokenManager.signedOutMessage)
     }
 
     private func clearSession(message: String?) {
@@ -205,7 +229,7 @@ public final class AppStore {
 
     // MARK: Requests that wait for the server
 
-    /// Sends a request that is not an instant write (passkeys, API tokens, Quick Open…). A 401 signs out.
+    /// Sends a request that is not an instant write (the last import, Quick Open…). A 401 signs out.
     public func send<T: Decodable & Sendable>(_ request: APIRequest<T>) async throws(APIError) -> T {
         guard let client else { throw .unauthorized(message: "Signed out") }
         do {

@@ -54,28 +54,37 @@ jobs:
       - name: PranaKit unit tests
         working-directory: ios/PranaKit
         run: swift test
-      - name: Start a server with the synthetic fixture for the UI tests
+      - name: Start the test OAuth provider and a server with the synthetic fixture for the UI tests
         env:
           PRANA_DATA_DIR: ${{ runner.temp }}/pb-data
           PRANA_PORT: "3999"
+          PRANA_OIDC_ISSUER: http://localhost:4999
+          PRANA_OIDC_CLIENT_ID: prana-web
+          PRANA_OIDC_CLIENT_SECRET: prana-web-secret
+          PRANA_OIDC_PUBLIC_CLIENT_ID: prana-native
+          PRANA_OIDC_ALLOWED_SUBJECTS: user-1
         run: |
+          nohup npx tsx test/fake-idp.ts --port 4999 > "$RUNNER_TEMP/idp.log" 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://localhost:4999/.well-known/openid-configuration -o /dev/null && break; sleep 1; done
           node dist/server/cli/main.js import test/fixtures/synthetic-ofocus.zip
-          echo "PRANA_UITEST_TOKEN=$(node dist/server/cli/main.js token create ci-ui-tests)" >> "$GITHUB_ENV"
           nohup node dist/server/cli/main.js serve > "$RUNNER_TEMP/server.log" 2>&1 &
           for i in $(seq 1 30); do curl -fsS http://localhost:3999/api/v1/openapi.json -o /dev/null && break; sleep 1; done
+          # The UI tests mint their tokens from the provider; check that the server accepts one.
+          token=$(curl -fsS -X POST http://localhost:4999/test/tokens -d aud=http://localhost:3999 -d client_id=prana-native | jq -r .access_token)
+          curl -fsS -H "Authorization: Bearer $token" http://localhost:3999/api/v1/auth/session
       - name: Build the app and run the UI tests
         env:
           TEST_RUNNER_PRANA_UITEST_ORIGIN: http://localhost:3999
+          TEST_RUNNER_PRANA_UITEST_IDP: http://localhost:4999
         run: |
-          export TEST_RUNNER_PRANA_UITEST_TOKEN="$PRANA_UITEST_TOKEN"
           xcodebuild test -project ios/Prana.xcodeproj -scheme Prana \
             -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
             -resultBundlePath "$RUNNER_TEMP/Prana.xcresult"
       - name: Run the iPad-only UI tests (hardware keyboard, drag and drop, attachment drops, portrait split view)
         env:
           TEST_RUNNER_PRANA_UITEST_ORIGIN: http://localhost:3999
+          TEST_RUNNER_PRANA_UITEST_IDP: http://localhost:4999
         run: |
-          export TEST_RUNNER_PRANA_UITEST_TOKEN="$PRANA_UITEST_TOKEN"
           xcodebuild test -project ios/Prana.xcodeproj -scheme Prana \
             -destination 'platform=iOS Simulator,name=iPad Pro 11-inch (M5),OS=latest' \
             -only-testing:PranaUITests/KeyboardUITests -only-testing:PranaUITests/SidebarDropUITests \
@@ -94,6 +103,7 @@ jobs:
             ${{ runner.temp }}/Prana.xcresult
             ${{ runner.temp }}/PranaPad.xcresult
             ${{ runner.temp }}/server.log
+            ${{ runner.temp }}/idp.log
           retention-days: 7
 
   docker:
@@ -108,7 +118,10 @@ jobs:
       - run: docker build --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" -t prana-bindu:ci .
       - name: Start the container and probe it
         run: |
-          docker run -d --name pb -p 3000:3000 prana-bindu:ci
+          # The sign-in server is contacted only when someone signs in, so a placeholder issuer is enough here.
+          docker run -d --name pb -p 3000:3000 \
+            -e PRANA_OIDC_ISSUER=https://signet.example.com -e PRANA_OIDC_CLIENT_ID=prana-web \
+            -e PRANA_OIDC_CLIENT_SECRET=ci -e PRANA_OIDC_ALLOWED_SUBJECTS=ci prana-bindu:ci
           for i in $(seq 1 30); do
             if curl -fsS http://localhost:3000/api/v1/openapi.json -o /tmp/openapi.json; then break; fi
             sleep 1
@@ -117,7 +130,8 @@ jobs:
           grep -q '"openapi":"3.1.0"' /tmp/openapi.json
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/v1/auth/session)" = 401
           curl -fsS -H 'Accept: text/html' http://localhost:3000/inbox | grep -qi '<!doctype html>'
-          docker exec pb prana-bindu token list
+          curl -fsS http://localhost:3000/api/v1/auth/config | grep -q '"issuer":"https://signet.example.com"'
+          docker exec pb prana-bindu --version
       - name: Stop
         if: always()
         run: docker rm -f pb || true

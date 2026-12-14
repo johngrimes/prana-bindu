@@ -23,7 +23,7 @@ struct AddToInboxIntent: AppIntent {
 
     /// Adds `text` to the inbox with the saved credentials and returns what Siri says.
     static func add(_ text: String) async -> String {
-        await InboxCapture(credentials: KeychainCredentialStore().load()).add(text).dialog(for: text)
+        await InboxCapture(tokens: .shared).add(text).dialog(for: text)
     }
 }
 

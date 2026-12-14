@@ -131,7 +131,26 @@ struct StubReader: StateReader {
     func attachment(taskId: String, id: String) -> Attachment?? { readAttachment(taskId, id) }
 }
 
+extension Credentials {
+    /// Credentials for a stubbed server whose token endpoint is `<origin>/token`. Without `expiresAt` the access token
+    /// never needs a refresh; without `refreshToken` a 401 signs out.
+    static func test(
+        _ origin: URL, accessToken: String = "test-access", refreshToken: String? = nil, expiresAt: Date? = nil
+    ) -> Credentials {
+        Credentials(
+            origin: origin, accessToken: accessToken, refreshToken: refreshToken, expiresAt: expiresAt,
+            tokenEndpoint: origin.appending(path: "token"), clientId: "prana-native", resource: origin.absoluteString)
+    }
+}
+
 /// Settings used by preview tests (UTC, dd/MM/yyyy, two days due soon).
 let testSettings = Settings(
     timeZone: "UTC", dateFormat: .dayMonthYear, firstWeekday: 1, use24HourTime: false, defaultDeferTime: "00:00",
     defaultDueTime: "17:00", defaultPlannedTime: "09:00", dueSoonSeconds: 172_800, theme: .system, forecastTagId: nil)
+
+extension TokenManager {
+    /// A manager for `credentials` in memory that refreshes through the stub server.
+    static func test(_ credentials: Credentials?) -> TokenManager {
+        TokenManager(store: InMemoryCredentialStore(credentials), lock: .none, session: StubURLProtocol.session())
+    }
+}

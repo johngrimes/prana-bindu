@@ -1,7 +1,9 @@
 // Renders the widget to PNGs (medium and large, light and dark) without an iPhone:
 //
 //   npm run widget:preview                                  # sample data (Sat 31 Oct 2026, Brisbane)
-//   npm run widget:preview -- --origin https://tasks.example.com --token pb_…   # your server
+//   npm run widget:preview -- --origin https://tasks.example.com --access-token eyJ…   # your server
+//
+// The access token is one your sign-in server issued for that address (its `aud`); it is not refreshed.
 //
 // The layout is an approximation of WidgetKit's (see render-html.ts); check the result on a device too.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -11,22 +13,30 @@ import { parseArgs } from "node:util";
 import { chromium } from "@playwright/test";
 import { openDatabase } from "../../src/db/connection.js";
 import { createDomain } from "../../src/domain/index.js";
-import { createApp } from "../../src/server/app.js";
-import { AuthService } from "../../src/server/auth/service.js";
 import { FsBlobStore } from "../../src/storage/fs.js";
+import { startFakeIdp } from "../../test/fake-idp.js";
 import { seedTypicalDay } from "./fixture.js";
 import { renderHtml, WIDGET_SIZES, type Mode } from "./render-html.js";
 import { runScript, type Fetch } from "./scriptable.js";
+import { mockPrana } from "./server.js";
 
 const { values } = parseArgs({
   options: {
     origin: { type: "string" },
-    token: { type: "string" },
+    "access-token": { type: "string" },
     out: { type: "string", default: "test-results/widget" },
   },
 });
 
-async function sampleServer(): Promise<{ origin: string; token: string; fetch: Fetch; now: Date; cleanup: () => void }> {
+interface Source {
+  origin: string;
+  accessToken: string;
+  fetch: Fetch;
+  now: Date | undefined;
+  cleanup: () => Promise<void>;
+}
+
+async function sampleServer(): Promise<Source> {
   const origin = "https://tasks.example.com";
   const now = new Date("2026-10-31T04:20:00.000Z");
   const blobDir = mkdtempSync(join(tmpdir(), "pb-widget-"));
@@ -34,28 +44,28 @@ async function sampleServer(): Promise<{ origin: string; token: string; fetch: F
   const blobStore = new FsBlobStore(blobDir);
   const domain = createDomain({ db, sqlite, blobStore, now: () => now, defaultTimeZone: "Australia/Brisbane" });
   seedTypicalDay(domain);
-  const config = { origin, rpId: "tasks.example.com", rpName: "prana-bindu" };
-  const app = createApp({ config, db, domain, blobStore, runImport: () => Promise.reject(new Error("unused")), now: () => now });
-  const token = new AuthService(db, config, () => now).createApiToken("preview").plaintext;
-  const fetch: Fetch = async (url, headers) => {
-    const res = await app.request(url.slice(origin.length), { headers });
-    return { status: res.status, body: await res.text() };
+  const idp = await startFakeIdp();
+  const { fetch } = mockPrana({ origin, issuer: idp.issuer, domain, blobStore });
+  const { access_token } = await idp.mint({ aud: origin });
+  const cleanup = async () => {
+    await idp.close();
+    rmSync(blobDir, { recursive: true, force: true });
   };
-  return { origin, token, fetch, now, cleanup: () => rmSync(blobDir, { recursive: true, force: true }) };
+  return { origin, accessToken: access_token, fetch, now, cleanup };
 }
 
-const liveFetch: Fetch = async (url, headers) => {
+const liveFetch: Fetch = async (url, init) => {
   try {
-    const res = await fetch(url, { headers });
+    const res = await fetch(url, init);
     return { status: res.status, body: await res.text() };
   } catch (err) {
     return err as Error;
   }
 };
 
-const source =
-  values.origin && values.token
-    ? { origin: values.origin.replace(/\/+$/, ""), token: values.token, fetch: liveFetch, now: undefined, cleanup: () => {} }
+const source: Source =
+  values.origin && values["access-token"]
+    ? { origin: values.origin.replace(/\/+$/, ""), accessToken: values["access-token"], fetch: liveFetch, now: undefined, cleanup: async () => {} }
     : await sampleServer();
 
 mkdirSync(values.out, { recursive: true });
@@ -67,7 +77,7 @@ try {
       family,
       fetch: source.fetch,
       now: source.now,
-      keychain: new Map([["prana-bindu-widget", JSON.stringify({ origin: source.origin, token: source.token })]]),
+      keychain: new Map([["prana-bindu-widget", JSON.stringify({ origin: source.origin, accessToken: source.accessToken })]]),
     });
     if (!widget) throw new Error("The script did not set a widget");
     for (const mode of ["dark", "light"] as Mode[]) {
@@ -81,5 +91,5 @@ try {
   }
 } finally {
   await browser.close();
-  source.cleanup();
+  await source.cleanup();
 }

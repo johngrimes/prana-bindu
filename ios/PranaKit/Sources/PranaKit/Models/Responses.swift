@@ -154,34 +154,8 @@ public struct ParseResponse: Codable, Sendable, Hashable {
 /// `GET /auth/session`. Mirrors `AuthSession`.
 public struct AuthSession: Codable, Sendable, Hashable {
     public var authenticated: Bool
-    /// `session` or `token`.
+    /// `session` or `bearer`.
     public var via: String
-}
-
-/// A registered passkey (spec §6). Mirrors `AuthPasskey`.
-public struct Passkey: Codable, Sendable, Hashable, Identifiable {
-    public var id: String
-    public var name: String
-    public var createdAt: String
-    public var lastUsedAt: String?
-    public var deviceType: String?
-    public var backedUp: Bool
-}
-
-/// An API token as listed (the plaintext is never returned again). Mirrors `ApiTokenInfo`.
-public struct ApiToken: Codable, Sendable, Hashable, Identifiable {
-    public var id: String
-    public var name: String
-    /// Leading characters of the plaintext, e.g. `pb_AbC123`.
-    public var prefix: String
-    public var createdAt: String
-    public var lastUsedAt: String?
-}
-
-/// `POST /auth/tokens` response: the token and its plaintext, shown once. Mirrors `ApiTokenCreated`.
-public struct ApiTokenCreated: Codable, Sendable, Hashable {
-    public var token: ApiToken
-    public var plaintext: String
 }
 
 /// The server's error body `{ error: { code, message, details } }`.

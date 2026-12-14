@@ -1,7 +1,7 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { Hono, type MiddlewareHandler } from "hono";
 import { secureHeaders } from "hono/secure-headers";
-import type { Config } from "../config.js";
+import type { Config, OidcConfig } from "../config.js";
 import type { AppDb } from "../db/connection.js";
 import type { Domain } from "../domain/index.js";
 import { handleMcpRequest } from "../mcp/http.js";
@@ -10,13 +10,10 @@ import { createApiRoutes } from "./api/routes.js";
 import { createAuthRoutes, requireAuth, requireBearer, AuthService, SESSION_COOKIE, type AuthEnv } from "./auth/index.js";
 import { errorResponse, handleError, validationHook } from "./errors.js";
 import { idempotency } from "./idempotency.js";
-import { createOAuthConsentRoutes } from "./oauth/consent.js";
-import { createOAuthRoutes } from "./oauth/routes.js";
-import { OAuthService } from "./oauth/service.js";
 import { defaultWebDir, mountSpa } from "./static.js";
 
 export interface AppDeps {
-  config: Pick<Config, "origin" | "rpId" | "rpName">;
+  config: Pick<Config, "origin"> & { oidc: OidcConfig };
   db: AppDb;
   domain: Domain;
   blobStore: BlobStore;
@@ -28,10 +25,12 @@ export interface AppDeps {
 
 const API_VERSION = "1.0.0";
 
-/** One process: `/api/v1` (REST + OpenAPI), `/mcp` (bearer or OAuth), OAuth (`/oauth`, `/.well-known`), and the SPA with history fallback. */
+/**
+ * One process: `/api/v1` (REST + OpenAPI), `/mcp`, the RFC 9728 protected resource metadata, and the SPA with history
+ * fallback. An external OAuth 2.0 / OIDC server authenticates every caller.
+ */
 export function createApp(deps: AppDeps): Hono {
   const auth = new AuthService(deps.db, deps.config, deps.now);
-  const oauth = new OAuthService(deps.db, deps.config.origin, deps.now);
   const app = new Hono();
   app.onError(handleError);
   app.use(
@@ -59,13 +58,14 @@ export function createApp(deps: AppDeps): Hono {
   api.openAPIRegistry.registerComponent("securitySchemes", "bearerAuth", {
     type: "http",
     scheme: "bearer",
-    description: "API token created in Settings or with `prana-bindu token create <name>` (format `pb_…`).",
+    bearerFormat: "JWT",
+    description: `Access token from the OAuth server ${deps.config.oidc.issuer}, requested for the resource \`${deps.config.origin}\` (see \`GET /auth/config\`).`,
   });
   api.openAPIRegistry.registerComponent("securitySchemes", "cookieAuth", {
     type: "apiKey",
     in: "cookie",
     name: SESSION_COOKIE,
-    description: "Browser session from passkey sign-in. Unsafe methods also require `X-Requested-With: prana-bindu`.",
+    description: "Browser session from signing in through the OAuth server. Unsafe methods also require `X-Requested-With: prana-bindu`.",
   });
   api.doc31("/openapi.json", {
     openapi: "3.1.0",
@@ -99,7 +99,6 @@ export function createApp(deps: AppDeps): Hono {
       c.res.headers.set("X-Undo-Previous", String(steps.previous ?? 0));
     }
   });
-  api.route("/auth/oauth", createOAuthConsentRoutes({ auth, oauth }));
   api.route("/auth", createAuthRoutes({ auth }));
   api.route("/", createApiRoutes({ domain: deps.domain, blobStore: deps.blobStore, runImport: deps.runImport }));
   api.all("*", (c) => errorResponse(c, 404, "not_found", `No route for ${c.req.method} ${c.req.path}`));
@@ -114,10 +113,20 @@ export function createApp(deps: AppDeps): Hono {
       if (origin !== undefined && origin !== deps.config.origin) return errorResponse(c, 403, "forbidden", "Origin not allowed");
       await next();
     },
-    requireBearer(auth, oauth),
+    requireBearer(auth),
     (c) => handleMcpRequest(c, mcpDeps),
   );
-  app.route("/", createOAuthRoutes(oauth));
+  // RFC 9728: tells OAuth clients (MCP clients) which authorization server issues tokens for this resource.
+  for (const resource of auth.resources) {
+    const path = `/.well-known/oauth-protected-resource${resource.slice(deps.config.origin.length)}`;
+    const metadata = {
+      resource,
+      authorization_servers: [deps.config.oidc.issuer],
+      bearer_methods_supported: ["header"],
+      resource_name: "prana-bindu",
+    };
+    app.get(path, (c) => c.json(metadata));
+  }
 
   mountSpa(app, deps.webDir ?? defaultWebDir());
   app.notFound((c) => errorResponse(c, 404, "not_found", `No route for ${c.req.method} ${c.req.path}`));

@@ -76,18 +76,19 @@ public struct InboxCapture: Sendable {
     /// Shown when no credentials are saved.
     public static let signedOutMessage: String = {
         #if os(watchOS)
-            "Open Prana on your iPhone to sign in."
+            "Sign in from your iPhone: in Prana's Settings, choose Sign In on Apple Watch."
         #else
             "Open Prana and sign in first."
         #endif
     }()
 
-    public let credentials: Credentials?
+    /// The token set to send with (refreshed as needed).
+    public let tokens: TokenManager
     public let session: URLSession
 
-    /// Creates a capture for `credentials` (nil when signed out).
-    public init(credentials: Credentials?, session: URLSession = .shared) {
-        self.credentials = credentials
+    /// Creates a capture with the token set `tokens` manages.
+    public init(tokens: TokenManager, session: URLSession = .shared) {
+        self.tokens = tokens
         self.session = session
     }
 
@@ -99,8 +100,8 @@ public struct InboxCapture: Sendable {
     /// Adds an item with the draft's name and note, then uploads `files` to it in order.
     public func add(_ draft: CaptureDraft, files: [UploadFile]) async -> CaptureOutcome {
         guard !draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .empty }
-        guard let credentials else { return .signedOut }
-        let client = APIClient(origin: credentials.origin, token: credentials.token, session: session)
+        guard let credentials = tokens.store.load() else { return .signedOut }
+        let client = APIClient(origin: credentials.origin, tokens: tokens, session: session)
         let id: String
         do throws(APIError) {
             id = try await client.send(Endpoints.createTask(TaskCreate(name: draft.name, note: draft.note.isEmpty ? nil : draft.note))).value.id

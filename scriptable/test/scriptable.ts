@@ -1,5 +1,6 @@
 // A stand-in for the parts of the Scriptable (https://docs.scriptable.app) API that the widget uses, so the script can
 // run in Node: tests drive it end to end and inspect the widget tree it builds, and preview.ts renders that tree.
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
@@ -160,7 +161,12 @@ export class WidgetSpacer implements Node {
 
 /** What the fake network returns: a status and body, or an Error to simulate a connection failure. */
 export type FetchResult = { status: number; body: string } | Error;
-export type Fetch = (url: string, headers: Record<string, string>) => Promise<FetchResult>;
+export interface FetchInit {
+  method: string;
+  headers: Record<string, string>;
+  body?: string;
+}
+export type Fetch = (url: string, init: FetchInit) => Promise<FetchResult>;
 
 /** Answers an alert: the index of the chosen action (-1 = cancel) and, optionally, the text field values to enter. */
 export type AlertAnswer = { action: number; fields?: string[] };
@@ -183,6 +189,8 @@ export interface RunOptions {
   now?: Date;
   /** SF Symbols this iOS version lacks: SFSymbol.named returns null for them, as on a real device. */
   missingSymbols?: string[];
+  /** `args.queryParameters`: what the script was run with through its URL (`scriptable:///run/<name>?…`). */
+  query?: Record<string, string>;
 }
 
 export interface RunResult {
@@ -191,7 +199,9 @@ export interface RunResult {
   /** Every widget built, in order (the app can preview several). */
   widgets: ListWidget[];
   alerts: ShownAlert[];
-  requests: { url: string; headers: Record<string, string> }[];
+  requests: ({ url: string } & FetchInit)[];
+  /** URLs the script opened in Safari, in order. */
+  opened: string[];
   keychain: Map<string, string>;
   files: Map<string, string>;
   completed: boolean;
@@ -205,6 +215,7 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
   const files = opts.files ?? new Map<string, string>();
   const alerts: ShownAlert[] = [];
   const requests: RunResult["requests"] = [];
+  const opened: string[] = [];
   const widgets: ListWidget[] = [];
   let setWidget: ListWidget | null = null;
   let completed = false;
@@ -219,12 +230,14 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
   class Request {
     headers: Record<string, string> = {};
     method = "GET";
+    body: string | undefined = undefined;
     timeoutInterval = 60;
     response: { statusCode: number } | null = null;
     constructor(readonly url: string) {}
     async loadString(): Promise<string> {
-      requests.push({ url: this.url, headers: { ...this.headers } });
-      const r = await opts.fetch(this.url, this.headers);
+      const init: FetchInit = { method: this.method, headers: { ...this.headers }, ...(this.body === undefined ? {} : { body: this.body }) };
+      requests.push({ url: this.url, ...init });
+      const r = await opts.fetch(this.url, init);
       if (r instanceof Error) throw r;
       this.response = { statusCode: r.status };
       return r.body;
@@ -296,6 +309,8 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
     ListWidget: TrackedListWidget,
     Request,
     Alert,
+    Safari: { open: (url: string) => void opened.push(url) },
+    UUID: { string: () => randomUUID().toUpperCase() },
     Keychain: {
       contains: (k: string) => keychain.has(k),
       get: (k: string) => {
@@ -312,7 +327,7 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
       runsInWidget: opts.family !== undefined,
       widgetFamily: opts.family ?? null,
     },
-    args: { widgetParameter: null },
+    args: { widgetParameter: null, queryParameters: opts.query ?? {} },
     Script: {
       name: () => "prana-bindu-forecast",
       setWidget: (w: ListWidget) => void (setWidget = w),
@@ -327,7 +342,7 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
   await (run.runInContext(context) as Promise<void>);
 
   const presented = widgets.findLast((w) => w.presented !== null) ?? null;
-  return { widget: setWidget ?? presented, widgets, alerts, requests, keychain, files, completed };
+  return { widget: setWidget ?? presented, widgets, alerts, requests, opened, keychain, files, completed };
 }
 
 // --- Tree queries for tests ---------------------------------------------------------------------------------------

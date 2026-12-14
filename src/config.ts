@@ -9,9 +9,8 @@ export interface Config {
   port: number;
   /** Public origin without trailing slash, e.g. `https://tasks.example.com`. */
   origin: string;
-  /** WebAuthn RP ID = hostname of `origin`. */
-  rpId: string;
-  rpName: string;
+  /** External OAuth 2.0 / OIDC server that authenticates users; undefined when no `PRANA_OIDC_*` variable is set. */
+  oidc?: OidcConfig;
   /** Default IANA time zone for settings.timeZone. */
   timeZone: string;
   /** fs: blobs are stored as files at `<dir>/<key>` (keys are `blobs/<sha256>`). */
@@ -20,6 +19,18 @@ export interface Config {
   backup?: BackupConfig;
   /** Mail Drop (email to inbox) watched by `serve`; undefined when no `PRANA_MAIL_DROP_*` variable is set. */
   mailDrop?: MailDropConfig;
+}
+
+export interface OidcConfig {
+  /** Issuer identifier, compared exactly with the `iss` of tokens; discovery is at `<issuer>/.well-known/…`. */
+  issuer: string;
+  /** Confidential client for browser sign-in; its redirect URI is `<origin>/api/v1/auth/callback`. */
+  clientId: string;
+  clientSecret: string;
+  /** Public client published to native apps (iOS, Scriptable) through `/api/v1/auth/config`. */
+  publicClientId?: string;
+  /** IdP `sub` values allowed in; everyone else is refused. */
+  allowedSubjects: string[];
 }
 
 export interface S3Config {
@@ -86,7 +97,11 @@ const EnvSchema = z.object({
       }, "must be an origin without path, query or fragment")
       .optional(),
   ),
-  PRANA_RP_NAME: optionalString,
+  PRANA_OIDC_ISSUER: optionalString.pipe(z.url({ protocol: /^https?$/, error: "must be an http(s) URL" }).optional()),
+  PRANA_OIDC_CLIENT_ID: optionalString,
+  PRANA_OIDC_CLIENT_SECRET: optionalString,
+  PRANA_OIDC_PUBLIC_CLIENT_ID: optionalString,
+  PRANA_OIDC_ALLOWED_SUBJECTS: optionalString,
   PRANA_TIMEZONE: optionalString.pipe(z.string().refine(isTimeZone, "must be an IANA time zone").optional()),
   PRANA_BLOB_DRIVER: optionalString.pipe(z.enum(["fs", "s3"]).optional()),
   PRANA_S3_ENDPOINT: optionalString.pipe(z.url({ protocol: /^https?$/ }).optional()),
@@ -189,13 +204,43 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     };
   }
 
+  const oidcSet = [
+    e.PRANA_OIDC_ISSUER,
+    e.PRANA_OIDC_CLIENT_ID,
+    e.PRANA_OIDC_CLIENT_SECRET,
+    e.PRANA_OIDC_PUBLIC_CLIENT_ID,
+    e.PRANA_OIDC_ALLOWED_SUBJECTS,
+  ].some((v) => v !== undefined);
+  let oidc: OidcConfig | undefined;
+  if (oidcSet) {
+    const allowedSubjects = (e.PRANA_OIDC_ALLOWED_SUBJECTS ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s !== "");
+    const missing = Object.entries({
+      PRANA_OIDC_ISSUER: e.PRANA_OIDC_ISSUER,
+      PRANA_OIDC_CLIENT_ID: e.PRANA_OIDC_CLIENT_ID,
+      PRANA_OIDC_CLIENT_SECRET: e.PRANA_OIDC_CLIENT_SECRET,
+      PRANA_OIDC_ALLOWED_SUBJECTS: allowedSubjects.length > 0 ? allowedSubjects : undefined,
+    })
+      .filter(([, v]) => v === undefined)
+      .map(([k]) => k);
+    if (missing.length > 0) throw new ConfigError(`Invalid configuration:\n  Sign-in requires ${missing.join(", ")}`);
+    oidc = {
+      issuer: e.PRANA_OIDC_ISSUER!,
+      clientId: e.PRANA_OIDC_CLIENT_ID!,
+      clientSecret: e.PRANA_OIDC_CLIENT_SECRET!,
+      publicClientId: e.PRANA_OIDC_PUBLIC_CLIENT_ID,
+      allowedSubjects,
+    };
+  }
+
   return {
     dataDir,
     dbFile: resolve(dataDir, "prana.db"),
     port,
     origin,
-    rpId: new URL(origin).hostname,
-    rpName: e.PRANA_RP_NAME ?? "prana-bindu",
+    oidc,
     timeZone: e.PRANA_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
     blob,
     backup,

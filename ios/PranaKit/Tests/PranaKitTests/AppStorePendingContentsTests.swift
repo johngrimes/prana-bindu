@@ -62,7 +62,7 @@ struct AppStorePendingContentsTests {
         let server = self.server
         let origin = StubURLProtocol.register { server.handle($0) }
         let store = AppStore(
-            credentialStore: InMemoryCredentialStore(Credentials(origin: origin, token: "pb_test")), session: StubURLProtocol.session())
+            credentialStore: InMemoryCredentialStore(Credentials.test(origin)), session: StubURLProtocol.session())
         await store.loadShared()
         return store
     }

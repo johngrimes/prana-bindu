@@ -4,17 +4,66 @@ import Foundation
 import Security
 import Synchronization
 
-/// What the app needs to talk to a server: its origin and an API token (spec §9 Auth).
+/// What the app needs to talk to a server (spec §9 Auth): its origin and the token set the server's OAuth provider
+/// issued, with everything needed to refresh it without discovering the provider again.
 public struct Credentials: Codable, Sendable, Hashable {
     /// The server origin, e.g. `https://tasks.example.org`.
     public var origin: URL
-    /// The API token (`pb_…`).
-    public var token: String
+    /// The access token sent as `Authorization: Bearer …`.
+    public var accessToken: String
+    /// The refresh token (rotated on every refresh), or nil when the provider issued none.
+    public var refreshToken: String?
+    /// When the access token expires, or nil when the provider did not say.
+    public var expiresAt: Date?
+    /// The provider's token endpoint.
+    public var tokenEndpoint: URL
+    /// The server's public (native) client id.
+    public var clientId: String
+    /// The resource published by the server's `/auth/config` (`<origin>/mcp`), sent with token requests.
+    public var resource: String
 
     /// Creates credentials.
-    public init(origin: URL, token: String) {
+    public init(
+        origin: URL, accessToken: String, refreshToken: String?, expiresAt: Date?, tokenEndpoint: URL, clientId: String,
+        resource: String
+    ) {
         self.origin = origin
-        self.token = token
+        self.accessToken = accessToken
+        self.refreshToken = refreshToken
+        self.expiresAt = expiresAt
+        self.tokenEndpoint = tokenEndpoint
+        self.clientId = clientId
+        self.resource = resource
+    }
+
+    /// Credentials from a token response received at `now`.
+    public init(origin: URL, tokens: TokenResponse, tokenEndpoint: URL, clientId: String, resource: String, now: Date) {
+        self.init(
+            origin: origin, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken,
+            expiresAt: tokens.expiresIn.map { now.addingTimeInterval(TimeInterval($0)) }, tokenEndpoint: tokenEndpoint,
+            clientId: clientId, resource: resource)
+    }
+
+    /// These credentials after a refresh answered with `tokens` at `now`. The provider rotates refresh tokens, so the
+    /// new one replaces the old; the old one is kept only when the answer carries none.
+    public func refreshed(with tokens: TokenResponse, now: Date) -> Credentials {
+        var next = self
+        next.accessToken = tokens.accessToken
+        next.refreshToken = tokens.refreshToken ?? refreshToken
+        next.expiresAt = tokens.expiresIn.map { now.addingTimeInterval(TimeInterval($0)) }
+        return next
+    }
+
+    /// Whether the access token expires within `leeway` of `now` (and should be refreshed before use).
+    public func expiresSoon(at now: Date, leeway: TimeInterval = 60) -> Bool {
+        guard let expiresAt else { return false }
+        return expiresAt.timeIntervalSince(now) < leeway
+    }
+
+    /// Whether the access token has expired at `now`.
+    public func isExpired(at now: Date) -> Bool {
+        guard let expiresAt else { return false }
+        return expiresAt <= now
     }
 
     /// The origin (scheme, host and port) in text the user typed; `https://` is assumed when no scheme is given.
@@ -68,7 +117,8 @@ public struct KeychainError: Error, Sendable, Equatable {
 }
 
 /// Credentials in the Keychain as one generic-password item, in an access group shared by the app and its extensions
-/// (widget, share extension, intents), so all of them can talk to the server.
+/// (widget, share extension, intents), so all of them use one token set. Items saved in an older format do not decode
+/// and read as signed out.
 public struct KeychainCredentialStore: CredentialStore {
     /// The app's Keychain service name.
     public static let defaultService = "au.id.grimes.prana-bindu"
@@ -118,16 +168,21 @@ public struct KeychainCredentialStore: CredentialStore {
         return nil
     }
 
-    /// Saves (replacing) the credentials. Falls back to the default group when the build lacks the shared one.
+    /// Saves (replacing) the credentials. Falls back to the default group when the build lacks the shared one. An
+    /// existing item is updated in place, so another process never reads a missing item mid-save (it would take that
+    /// for a sign-out).
     public func save(_ credentials: Credentials) throws {
         let data = try JSONEncoder().encode(credentials)
         var lastStatus: OSStatus = errSecSuccess
         for group in groups {
-            SecItemDelete(query(group: group) as CFDictionary)
-            var attributes = query(group: group)
-            attributes[kSecValueData as String] = data
-            attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-            lastStatus = SecItemAdd(attributes as CFDictionary, nil)
+            let match = query(group: group)
+            lastStatus = SecItemUpdate(match as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+            if lastStatus == errSecItemNotFound {
+                var attributes = match
+                attributes[kSecValueData as String] = data
+                attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+                lastStatus = SecItemAdd(attributes as CFDictionary, nil)
+            }
             if lastStatus == errSecSuccess { return }
             // An unsigned build is not entitled to the shared group: keep the credentials in the app's own group.
             if lastStatus != errSecMissingEntitlement { break }

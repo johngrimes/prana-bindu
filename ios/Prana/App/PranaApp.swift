@@ -42,14 +42,20 @@ struct PranaApp: App {
         .commands { ShellCommands(store: store, navigator: navigator) }
     }
 
-    /// UI tests pass a server and token in the launch environment so each run starts signed in (debug builds only).
+    /// UI tests pass a server and a token set minted by the test provider in the launch environment, so each run
+    /// starts signed in without the provider's sign-in sheet (debug builds only). The token endpoint, client and
+    /// resource are discovered from the server as at a real sign-in.
     private func signInForUITests() async {
         #if DEBUG
             let environment = ProcessInfo.processInfo.environment
-            guard let originText = environment["PRANA_UITEST_ORIGIN"], let token = environment["PRANA_UITEST_TOKEN"],
+            guard let originText = environment["PRANA_UITEST_ORIGIN"], let accessToken = environment["PRANA_UITEST_ACCESS_TOKEN"],
                 let origin = Credentials.origin(from: originText)
             else { return }
-            try? await store.signIn(origin: origin, token: token)
+            let tokens = TokenResponse(
+                accessToken: accessToken, expiresIn: environment["PRANA_UITEST_EXPIRES_IN"].flatMap { Int($0) },
+                refreshToken: environment["PRANA_UITEST_REFRESH_TOKEN"])
+            guard let credentials = try? await OAuthClient().credentials(origin: origin, tokens: tokens, now: .now) else { return }
+            try? await store.signIn(credentials)
         #endif
     }
 }

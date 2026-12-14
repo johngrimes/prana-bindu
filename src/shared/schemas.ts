@@ -517,69 +517,22 @@ export const LastImport = z.object({ run: ImportRun.nullable() });
 // Auth (docs/plan.md §Auth, docs/spec.md §9 Auth row)
 // ---------------------------------------------------------------------------
 
-export const AuthSession = z.object({ authenticated: z.literal(true), via: z.enum(["session", "token"]) });
+export const AuthSession = z.object({ authenticated: z.literal(true), via: z.enum(["session", "bearer"]) });
 export type AuthSession = z.infer<typeof AuthSession>;
 
-export const AuthPasskey = z.object({
-  id: z.string(),
-  name: z.string(),
-  createdAt: Timestamp,
-  lastUsedAt: Timestamp.nullable(),
-  deviceType: z.string().nullable(),
-  backedUp: z.boolean(),
+/** `GET /auth/config`: how native clients (iOS, Scriptable) sign in with the external OAuth server. */
+export const AuthConfigInfo = z.object({
+  /** Issuer of the OAuth 2.0 / OIDC server; its metadata is at `<issuer>/.well-known/openid-configuration`. */
+  issuer: z.string(),
+  /** Public client id for native apps; null when the server has none configured. */
+  clientId: z.string().nullable(),
+  /** RFC 8707 resource to request tokens for: `<origin>/mcp`, which the REST API accepts too. */
+  resource: z.string(),
+  /** Scopes to request. */
+  scopes: z.string(),
 });
-export type AuthPasskey = z.infer<typeof AuthPasskey>;
+export type AuthConfigInfo = z.infer<typeof AuthConfigInfo>;
 
-export const ApiTokenInfo = z.object({
-  id: z.string(),
-  name: z.string(),
-  /** Leading characters of the plaintext token for display, e.g. `pb_AbC123`. */
-  prefix: z.string(),
-  createdAt: Timestamp,
-  lastUsedAt: Timestamp.nullable(),
-});
-export type ApiTokenInfo = z.infer<typeof ApiTokenInfo>;
-
-/** Returned once on creation; `plaintext` is never retrievable again. */
-export const ApiTokenCreated = z.object({ token: ApiTokenInfo, plaintext: z.string() });
-export type ApiTokenCreated = z.infer<typeof ApiTokenCreated>;
-
-/** A pending OAuth authorization request, as shown on the consent page. `clientName` is chosen by the client. */
-export const OAuthAuthorizationRequestInfo = z.object({
-  id: z.string(),
-  clientName: z.string(),
-  /** Host of the redirect URI the browser returns to after the decision. */
-  redirectHost: z.string(),
-  expiresAt: Timestamp,
-});
-export type OAuthAuthorizationRequestInfo = z.infer<typeof OAuthAuthorizationRequestInfo>;
-
-/** Where the browser goes after an OAuth consent decision (the client's redirect URI with `code` or `error`). */
-export const OAuthRedirect = z.object({ redirectTo: z.string() });
-
-/** An OAuth client the user approved to use the MCP server. */
-export const ConnectedApp = z.object({
-  id: z.string(),
-  clientName: z.string(),
-  createdAt: Timestamp,
-  lastUsedAt: Timestamp.nullable(),
-});
-export type ConnectedApp = z.infer<typeof ConnectedApp>;
-
-/** WebAuthn `RegistrationResponseJSON` / `AuthenticationResponseJSON` from @simplewebauthn/browser (validated structurally). */
-export const WebAuthnCredentialResponse = z.looseObject({
-  id: z.string().min(1),
-  rawId: z.string().min(1),
-  type: z.literal("public-key"),
-  response: z.looseObject({ clientDataJSON: z.string().min(1) }),
-  clientExtensionResults: z.record(z.string(), z.unknown()).default({}),
-});
-
-export const EnrollOptionsRequest = z.object({ token: z.string().optional() });
-export const EnrollVerifyRequest = z.object({
-  token: z.string().optional(),
-  name: z.string().trim().min(1).max(100),
-  response: WebAuthnCredentialResponse,
-});
-export const PasskeyRename = z.object({ name: z.string().trim().min(1).max(100) });
-export const ApiTokenCreate = z.object({ name: z.string().trim().min(1).max(100) });
+/** `POST /auth/logout`: where the browser goes next to end the IdP session too (null: stay here). */
+export const LogoutResult = z.object({ redirectTo: z.string().nullable() });
+export type LogoutResult = z.infer<typeof LogoutResult>;

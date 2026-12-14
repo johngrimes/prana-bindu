@@ -2,22 +2,28 @@
 
 import XCTest
 
-/// Base for the end-to-end flows against a real server. The test runner needs `PRANA_UITEST_ORIGIN` and
-/// `PRANA_UITEST_TOKEN`: run `TEST_RUNNER_PRANA_UITEST_ORIGIN=… TEST_RUNNER_PRANA_UITEST_TOKEN=… xcodebuild test …`
-/// (xcodebuild passes `TEST_RUNNER_`-prefixed variables to the runner without the prefix). Without them the tests are
-/// skipped. Each test makes the data it needs through the API and deletes it afterwards, so tests do not depend on
-/// each other or on their order.
+/// Base for the end-to-end flows against a real server whose OAuth provider is the test provider
+/// (`test/fake-idp.ts`). The test runner needs `PRANA_UITEST_ORIGIN` (the server) and `PRANA_UITEST_IDP` (the
+/// provider): run `TEST_RUNNER_PRANA_UITEST_ORIGIN=… TEST_RUNNER_PRANA_UITEST_IDP=… xcodebuild test …` (xcodebuild
+/// passes `TEST_RUNNER_`-prefixed variables to the runner without the prefix). Without them the tests are skipped.
+/// Each test mints two token sets from the provider's `POST /test/tokens`: one for the runner's own API calls and one
+/// the app is launched with (so the provider's sign-in sheet is never shown, and the app may refresh and rotate its
+/// tokens without affecting the runner). Each test makes the data it needs through the API and deletes it afterwards,
+/// so tests do not depend on each other or on their order.
 class ServerTestCase: XCTestCase {
     /// The server the tests run against.
     private(set) var server = ServerAPI(origin: "", token: "")
+    /// The token set the app is launched with.
+    private var appTokens = MintedTokens(accessToken: "", refreshToken: nil, expiresIn: nil)
 
-    override func setUpWithError() throws {
+    override func setUp() async throws {
         continueAfterFailure = false
         let environment = ProcessInfo.processInfo.environment
-        guard let origin = environment["PRANA_UITEST_ORIGIN"], let token = environment["PRANA_UITEST_TOKEN"] else {
-            throw XCTSkip("Set PRANA_UITEST_ORIGIN and PRANA_UITEST_TOKEN to run UI tests")
+        guard let origin = environment["PRANA_UITEST_ORIGIN"], let idp = environment["PRANA_UITEST_IDP"] else {
+            throw XCTSkip("Set PRANA_UITEST_ORIGIN and PRANA_UITEST_IDP to run UI tests")
         }
-        server = ServerAPI(origin: origin, token: token)
+        server = ServerAPI(origin: origin, token: try await MintedTokens.mint(idp: idp, audience: origin).accessToken)
+        appTokens = try await MintedTokens.mint(idp: idp, audience: origin)
     }
 
     /// Launches the app signed in to the server (plus any extra launch environment), optionally opening a link.
@@ -26,7 +32,9 @@ class ServerTestCase: XCTestCase {
     func launch(_ link: String? = nil, environment: [String: String] = [:]) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["PRANA_UITEST_ORIGIN"] = server.origin
-        app.launchEnvironment["PRANA_UITEST_TOKEN"] = server.token
+        app.launchEnvironment["PRANA_UITEST_ACCESS_TOKEN"] = appTokens.accessToken
+        if let refreshToken = appTokens.refreshToken { app.launchEnvironment["PRANA_UITEST_REFRESH_TOKEN"] = refreshToken }
+        if let expiresIn = appTokens.expiresIn { app.launchEnvironment["PRANA_UITEST_EXPIRES_IN"] = String(expiresIn) }
         app.launchEnvironment.merge(environment) { _, new in new }
         app.launch()
         if let link { app.open(URL(string: link)!) }
@@ -121,12 +129,35 @@ class ServerTestCase: XCTestCase {
     }
 }
 
-/// The server's REST API (`/api/v1`) with the test token. Its async methods run on the caller's actor, so the JSON
-/// they return stays there.
+/// A token set minted by the test provider for the native client.
+struct MintedTokens: Sendable {
+    let accessToken: String
+    let refreshToken: String?
+    let expiresIn: Int?
+
+    /// Mints a token set at `idp` whose audience is the server's origin.
+    static func mint(idp: String, audience: String) async throws -> MintedTokens {
+        var request = URLRequest(url: URL(string: "\(idp)/test/tokens")!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["aud": audience, "client_id": "prana-native"])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status), let body = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let accessToken = body["access_token"] as? String
+        else {
+            throw NSError(domain: "idp", code: status, userInfo: [NSLocalizedDescriptionKey: String(decoding: data, as: UTF8.self)])
+        }
+        return MintedTokens(accessToken: accessToken, refreshToken: body["refresh_token"] as? String, expiresIn: body["expires_in"] as? Int)
+    }
+}
+
+/// The server's REST API (`/api/v1`) with an access token from the test provider. Its async methods run on the
+/// caller's actor, so the JSON they return stays there.
 struct ServerAPI: Sendable {
     /// The server's origin, e.g. `http://localhost:3999`.
     let origin: String
-    /// An API token for the server.
+    /// An access token for the server.
     let token: String
 
     /// Sends a request and returns the decoded JSON body (nil for an empty body or a GET of something missing).

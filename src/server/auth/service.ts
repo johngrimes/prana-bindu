@@ -1,34 +1,28 @@
 import { createHash, randomBytes } from "node:crypto";
-import {
-  generateAuthenticationOptions,
-  generateRegistrationOptions,
-  verifyAuthenticationResponse,
-  verifyRegistrationResponse,
-  type AuthenticationResponseJSON,
-  type AuthenticatorTransport,
-  type PublicKeyCredentialCreationOptionsJSON,
-  type PublicKeyCredentialRequestOptionsJSON,
-  type RegistrationResponseJSON,
-} from "@simplewebauthn/server";
-import { isoBase64URL } from "@simplewebauthn/server/helpers";
-import { and, asc, eq, gt, isNull, lt, lte } from "drizzle-orm";
+import { and, eq, gt, lte } from "drizzle-orm";
+import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from "jose";
+import { z } from "zod";
+import type { OidcConfig } from "../../config.js";
 import type { AppDb } from "../../db/connection.js";
-import { apiTokens, enrollmentTokens, passkeys, sessions, webauthnChallenges } from "../../db/schema.js";
-import type { ApiTokenCreated, ApiTokenInfo, AuthPasskey } from "../../shared/schemas.js";
+import { oidcLogins, sessions } from "../../db/schema.js";
+import type { AuthConfigInfo } from "../../shared/schemas.js";
 
 export const SESSION_COOKIE = "pb_session";
+/** Binds a pending sign-in to the browser that started it (login CSRF); holds the `state`. */
+export const LOGIN_COOKIE = "pb_login";
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /** Sliding sessions are re-extended at most this often (avoids a write per request). */
 export const SESSION_REFRESH_MS = 60 * 60 * 1000;
-export const CHALLENGE_TTL_MS = 5 * 60 * 1000;
-export const ENROLLMENT_TTL_MS = 15 * 60 * 1000;
-export const API_TOKEN_PREFIX = "pb_";
-const TOKEN_DISPLAY_LENGTH = 10;
+export const LOGIN_TTL_MS = 10 * 60 * 1000;
+export const CALLBACK_PATH = "/api/v1/auth/callback";
+/** Scopes native clients request: an ID token for the user and a refresh token. */
+export const NATIVE_SCOPES = "openid offline_access";
+/** Accepted difference between our clock and the IdP's when checking `exp`, `nbf` and `iat`. */
+const CLOCK_TOLERANCE_S = 30;
 
 export interface AuthConfig {
   origin: string;
-  rpId: string;
-  rpName: string;
+  oidc: OidcConfig;
 }
 
 /** Failure the HTTP layer reports as `{error: {code, message}}` with `status`. */
@@ -37,308 +31,292 @@ export class AuthError extends Error {
   constructor(
     readonly code: string,
     message: string,
-    readonly status: 400 | 401 | 403 | 404,
+    readonly status: 400 | 401 | 403 | 404 | 502,
   ) {
     super(message);
   }
 }
 
 export const sha256Hex = (value: string): string => createHash("sha256").update(value).digest("hex");
-export const randomSecret = (): string => randomBytes(32).toString("base64url");
+const randomSecret = (): string => randomBytes(32).toString("base64url");
 
-type PasskeyRow = typeof passkeys.$inferSelect;
-type TokenRow = typeof apiTokens.$inferSelect;
-
-const toPasskey = (r: PasskeyRow): AuthPasskey => ({
-  id: r.id,
-  name: r.name,
-  createdAt: r.createdAt,
-  lastUsedAt: r.lastUsedAt,
-  deviceType: r.deviceType,
-  backedUp: r.backedUp,
+/** The parts of the IdP's discovery document (OpenID Connect Discovery or RFC 8414) prana uses. */
+const IdpMetadata = z.object({
+  issuer: z.string(),
+  authorization_endpoint: z.url(),
+  token_endpoint: z.url(),
+  jwks_uri: z.url(),
+  end_session_endpoint: z.url().optional(),
+  token_endpoint_auth_methods_supported: z.array(z.string()).optional(),
 });
+type IdpMetadata = z.infer<typeof IdpMetadata>;
 
-const toTokenInfo = (r: TokenRow): ApiTokenInfo => ({
-  id: r.id,
-  name: r.name,
-  prefix: r.prefix,
-  createdAt: r.createdAt,
-  lastUsedAt: r.lastUsedAt,
-});
+const TokenResponse = z.object({ id_token: z.string() });
+
+/** Fetch with a deadline, so an unresponsive IdP fails a request instead of hanging it. */
+const IDP_TIMEOUT_MS = 10_000;
 
 export interface SessionCheck {
-  /** Set when the session's expiry was extended and the cookie should be re-issued. */
+  /** True when the sliding expiry was extended (cookie should be re-issued). */
   refreshed: boolean;
 }
 
-/** Passkeys, enrollment tokens, sessions and API tokens (docs/plan.md §Auth). All secrets are stored as SHA-256 hashes. */
+export interface PendingLogin {
+  /** Authorization URL at the IdP the browser is sent to. */
+  url: string;
+  /** The `state`, also stored in the browser's `pb_login` cookie. */
+  state: string;
+}
+
+/**
+ * Authentication by an external OAuth 2.0 / OIDC server (docs/plan.md §Auth). Browsers sign in with the
+ * authorization code flow as a confidential client and then hold a prana session; every other client sends the
+ * IdP's JWT access tokens, whose audience must be this server. Only allowlisted subjects get in.
+ */
 export class AuthService {
+  private metadataPromise: Promise<IdpMetadata> | undefined;
+  private jwks: JWTVerifyGetKey | undefined;
+  readonly resources: [string, string];
+
   constructor(
     private readonly db: AppDb,
     readonly config: AuthConfig,
     private readonly now: () => Date = () => new Date(),
-  ) {}
+  ) {
+    this.resources = [config.origin, `${config.origin}/mcp`];
+  }
 
   private iso(offsetMs = 0): string {
     return new Date(this.now().getTime() + offsetMs).toISOString();
   }
 
-  // -- WebAuthn challenges --------------------------------------------------
-
-  private storeChallenge(challenge: string, kind: "registration" | "authentication"): void {
-    this.db.delete(webauthnChallenges).where(lt(webauthnChallenges.expiresAt, this.iso())).run();
-    this.db.insert(webauthnChallenges).values({ challenge, kind, expiresAt: this.iso(CHALLENGE_TTL_MS) }).run();
+  isAllowed(subject: string): boolean {
+    return this.config.oidc.allowedSubjects.includes(subject);
   }
 
-  /** Deletes the challenge (single use) and reports whether it was valid for `kind`. */
-  private consumeChallenge(challenge: string, kind: "registration" | "authentication"): boolean {
-    const row = this.db.delete(webauthnChallenges).where(eq(webauthnChallenges.challenge, challenge)).returning().get();
-    return row !== undefined && row.kind === kind && row.expiresAt > this.iso();
-  }
+  // -- IdP discovery ----------------------------------------------------------
 
-  // -- Enrollment -----------------------------------------------------------
-
-  /** Creates a one-time enrollment token valid for 15 minutes; returns the plaintext. */
-  createEnrollmentToken(): string {
-    const token = randomSecret();
-    this.db
-      .insert(enrollmentTokens)
-      .values({ tokenHash: sha256Hex(token), createdAt: this.iso(), expiresAt: this.iso(ENROLLMENT_TTL_MS) })
-      .run();
-    return token;
-  }
-
-  private findUsableEnrollment(token: string) {
-    return this.db
-      .select()
-      .from(enrollmentTokens)
-      .where(
-        and(
-          eq(enrollmentTokens.tokenHash, sha256Hex(token)),
-          isNull(enrollmentTokens.usedAt),
-          gt(enrollmentTokens.expiresAt, this.iso()),
-        ),
-      )
-      .get();
-  }
-
-  assertEnrollmentToken(token: string): void {
-    if (!this.findUsableEnrollment(token)) {
-      throw new AuthError("invalid_enrollment_token", "The enrollment link is invalid, expired or already used", 401);
-    }
-  }
-
-  async registrationOptions(): Promise<PublicKeyCredentialCreationOptionsJSON> {
-    const existing = this.db.select().from(passkeys).all();
-    const options = await generateRegistrationOptions({
-      rpName: this.config.rpName,
-      rpID: this.config.rpId,
-      // The single user's stable handle, so re-registering on one authenticator replaces its credential.
-      userID: new Uint8Array(createHash("sha256").update(`prana-bindu-user:${this.config.rpId}`).digest().subarray(0, 16)),
-      userName: "prana-bindu",
-      userDisplayName: "prana-bindu",
-      attestationType: "none",
-      excludeCredentials: existing.map((p) => ({
-        id: p.id,
-        transports: JSON.parse(p.transportsJson) as AuthenticatorTransport[],
-      })),
-      authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "preferred" },
-      timeout: CHALLENGE_TTL_MS,
+  /** Discovery document, fetched on first use and cached; a failure is retried on the next call. */
+  metadata(): Promise<IdpMetadata> {
+    this.metadataPromise ??= this.discover().catch((err: unknown) => {
+      this.metadataPromise = undefined;
+      throw err;
     });
-    this.storeChallenge(options.challenge, "registration");
-    return options;
+    return this.metadataPromise;
+  }
+
+  private async discover(): Promise<IdpMetadata> {
+    const { issuer } = this.config.oidc;
+    const base = issuer.replace(/\/$/, "");
+    for (const path of ["/.well-known/openid-configuration", "/.well-known/oauth-authorization-server"]) {
+      let res: Response;
+      try {
+        res = await fetch(`${base}${path}`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(IDP_TIMEOUT_MS) });
+      } catch (err) {
+        throw new AuthError("idp_unavailable", `The sign-in server ${issuer} could not be reached: ${(err as Error).message}`, 502);
+      }
+      if (res.status === 404) continue;
+      const parsed = res.ok ? IdpMetadata.safeParse(await res.json().catch(() => null)) : null;
+      if (!parsed?.success) throw new AuthError("idp_unavailable", `The sign-in server ${issuer} returned an invalid discovery document`, 502);
+      if (parsed.data.issuer !== issuer) {
+        throw new AuthError("idp_unavailable", `The sign-in server's discovery document names issuer ${parsed.data.issuer}, not ${issuer}`, 502);
+      }
+      return parsed.data;
+    }
+    throw new AuthError("idp_unavailable", `The sign-in server ${issuer} has no discovery document`, 502);
   }
 
   /**
-   * Verifies a registration response and stores the passkey. With `enrollmentToken` the token is
-   * re-checked and consumed in the same transaction as the insert.
+   * The IdP's signing keys. Failing to fetch them (network, timeout, non-200, malformed set) is the IdP's fault,
+   * not the token's: it becomes 502 `idp_unavailable`, so clients keep tokens that are still valid.
    */
-  async registerPasskey(response: RegistrationResponseJSON, name: string, enrollmentToken?: string): Promise<AuthPasskey> {
-    if (enrollmentToken !== undefined) this.assertEnrollmentToken(enrollmentToken);
-    let verification;
-    try {
-      verification = await verifyRegistrationResponse({
-        response,
-        expectedChallenge: (c) => this.consumeChallenge(c, "registration"),
-        expectedOrigin: this.config.origin,
-        expectedRPID: this.config.rpId,
-        requireUserVerification: false,
-      });
-    } catch (err) {
-      throw new AuthError("passkey_verification_failed", (err as Error).message, 400);
+  private async keys(): Promise<JWTVerifyGetKey> {
+    if (!this.jwks) {
+      const { jwks_uri } = await this.metadata();
+      const remote = createRemoteJWKSet(new URL(jwks_uri), { timeoutDuration: IDP_TIMEOUT_MS });
+      this.jwks = async (header, token) => {
+        try {
+          return await remote(header, token);
+        } catch (err) {
+          // Retrieval failures only: network errors (not JOSE errors), timeouts, malformed sets and non-200 answers
+          // (a plain JOSEError). Anything else, such as an unsupported `alg` or no matching key, is the token's fault.
+          const retrieval =
+            !(err instanceof errors.JOSEError) ||
+            err instanceof errors.JWKSTimeout ||
+            err instanceof errors.JWKSInvalid ||
+            err.code === errors.JOSEError.code;
+          if (!retrieval) throw err;
+          throw new AuthError("idp_unavailable", `The sign-in server's signing keys could not be fetched: ${(err as Error).message}`, 502);
+        }
+      };
     }
-    if (!verification.verified) throw new AuthError("passkey_verification_failed", "Registration could not be verified", 400);
-    const info = verification.registrationInfo;
-    const row: PasskeyRow = {
-      id: info.credential.id,
-      name,
-      publicKey: isoBase64URL.fromBuffer(info.credential.publicKey),
-      counter: info.credential.counter,
-      transportsJson: JSON.stringify(response.response.transports ?? info.credential.transports ?? []),
-      deviceType: info.credentialDeviceType,
-      backedUp: info.credentialBackedUp,
-      createdAt: this.iso(),
-      lastUsedAt: null,
+    return this.jwks;
+  }
+
+  /** `/api/v1/auth/config`: what native clients need to sign in. */
+  publicConfig(): AuthConfigInfo {
+    return {
+      issuer: this.config.oidc.issuer,
+      clientId: this.config.oidc.publicClientId ?? null,
+      // The MCP resource, because MCP clients must ask for exactly it (RFC 9728) and a single-audience endpoint
+      // (Signet's) then issues every token for it. Tokens for the origin are accepted too.
+      resource: this.resources[1],
+      scopes: NATIVE_SCOPES,
     };
-    this.db.transaction((tx) => {
-      if (enrollmentToken !== undefined) {
-        const used = tx
-          .update(enrollmentTokens)
-          .set({ usedAt: this.iso() })
-          .where(and(eq(enrollmentTokens.tokenHash, sha256Hex(enrollmentToken)), isNull(enrollmentTokens.usedAt)))
-          .returning()
-          .get();
-        if (!used) throw new AuthError("invalid_enrollment_token", "The enrollment link was already used", 401);
-      }
-      tx.insert(passkeys)
-        .values(row)
-        .onConflictDoUpdate({
-          target: passkeys.id,
-          set: { name: row.name, publicKey: row.publicKey, counter: row.counter, transportsJson: row.transportsJson },
-        })
-        .run();
-    });
-    return toPasskey(this.db.select().from(passkeys).where(eq(passkeys.id, row.id)).get()!);
   }
 
-  // -- Login ----------------------------------------------------------------
+  // -- Browser sign-in (authorization code + PKCE, confidential client) -------
 
-  async authenticationOptions(): Promise<PublicKeyCredentialRequestOptionsJSON> {
-    const options = await generateAuthenticationOptions({
-      rpID: this.config.rpId,
-      userVerification: "preferred",
-      timeout: CHALLENGE_TTL_MS,
-    });
-    this.storeChallenge(options.challenge, "authentication");
-    return options;
-  }
-
-  /** Verifies a passkey assertion; returns the new session id (plaintext, for the cookie). */
-  async login(response: AuthenticationResponseJSON): Promise<string> {
-    const passkey = this.db.select().from(passkeys).where(eq(passkeys.id, response.id)).get();
-    if (!passkey) throw new AuthError("unknown_passkey", "This passkey is not registered", 401);
-    let verification;
-    try {
-      verification = await verifyAuthenticationResponse({
-        response,
-        expectedChallenge: (c) => this.consumeChallenge(c, "authentication"),
-        expectedOrigin: this.config.origin,
-        expectedRPID: this.config.rpId,
-        credential: {
-          id: passkey.id,
-          publicKey: isoBase64URL.toBuffer(passkey.publicKey),
-          counter: passkey.counter,
-          transports: JSON.parse(passkey.transportsJson) as AuthenticatorTransport[],
-        },
-        requireUserVerification: false,
-      });
-    } catch (err) {
-      throw new AuthError("passkey_verification_failed", (err as Error).message, 401);
-    }
-    if (!verification.verified) throw new AuthError("passkey_verification_failed", "Sign-in could not be verified", 401);
+  async beginLogin(returnTo: string): Promise<PendingLogin> {
+    const meta = await this.metadata();
+    const state = randomSecret();
+    const nonce = randomSecret();
+    const codeVerifier = randomSecret();
+    this.db.delete(oidcLogins).where(lte(oidcLogins.expiresAt, this.iso())).run();
     this.db
-      .update(passkeys)
-      .set({
-        counter: verification.authenticationInfo.newCounter,
-        lastUsedAt: this.iso(),
-        backedUp: verification.authenticationInfo.credentialBackedUp,
-      })
-      .where(eq(passkeys.id, passkey.id))
+      .insert(oidcLogins)
+      .values({ stateHash: sha256Hex(state), nonce, codeVerifier, returnTo, expiresAt: this.iso(LOGIN_TTL_MS) })
       .run();
-    return this.createSession();
+    const url = new URL(meta.authorization_endpoint);
+    url.searchParams.set("response_type", "code");
+    url.searchParams.set("client_id", this.config.oidc.clientId);
+    url.searchParams.set("redirect_uri", `${this.config.origin}${CALLBACK_PATH}`);
+    url.searchParams.set("scope", "openid");
+    url.searchParams.set("state", state);
+    url.searchParams.set("nonce", nonce);
+    url.searchParams.set("code_challenge", createHash("sha256").update(codeVerifier).digest("base64url"));
+    url.searchParams.set("code_challenge_method", "S256");
+    return { url: url.toString(), state };
   }
 
-  // -- Passkey management ---------------------------------------------------
-
-  listPasskeys(): AuthPasskey[] {
-    return this.db.select().from(passkeys).orderBy(asc(passkeys.createdAt)).all().map(toPasskey);
+  /**
+   * Finishes a sign-in started by `beginLogin`: consumes the pending login, redeems the code and verifies the ID
+   * token. Returns the new session id and where the browser goes next.
+   */
+  async completeLogin(state: string, code: string): Promise<{ sessionId: string; returnTo: string }> {
+    const pending = this.db
+      .delete(oidcLogins)
+      .where(and(eq(oidcLogins.stateHash, sha256Hex(state)), gt(oidcLogins.expiresAt, this.iso())))
+      .returning()
+      .get();
+    if (!pending) throw new AuthError("login_expired", "The sign-in attempt is unknown or has expired", 400);
+    const meta = await this.metadata();
+    const { clientId, clientSecret } = this.config.oidc;
+    const body = new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: `${this.config.origin}${CALLBACK_PATH}`,
+      code_verifier: pending.codeVerifier,
+    });
+    const headers: Record<string, string> = { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" };
+    const methods = meta.token_endpoint_auth_methods_supported;
+    if (methods && !methods.includes("client_secret_basic") && methods.includes("client_secret_post")) {
+      body.set("client_id", clientId);
+      body.set("client_secret", clientSecret);
+    } else {
+      // RFC 6749 §2.3.1: form-encode both parts before Base64.
+      const credentials = `${encodeURIComponent(clientId)}:${encodeURIComponent(clientSecret)}`;
+      headers.Authorization = `Basic ${Buffer.from(credentials).toString("base64")}`;
+    }
+    let res: Response;
+    try {
+      res = await fetch(meta.token_endpoint, { method: "POST", headers, body, signal: AbortSignal.timeout(IDP_TIMEOUT_MS) });
+    } catch (err) {
+      throw new AuthError("idp_unavailable", `The sign-in server could not be reached: ${(err as Error).message}`, 502);
+    }
+    const json: unknown = await res.json().catch(() => null);
+    if (!res.ok) {
+      const detail = (json as { error?: unknown } | null)?.error;
+      throw new AuthError("login_failed", `The sign-in server refused the code${typeof detail === "string" ? ` (${detail})` : ""}`, 400);
+    }
+    const tokens = TokenResponse.safeParse(json);
+    if (!tokens.success) throw new AuthError("login_failed", "The sign-in server returned no ID token", 400);
+    let subject: string;
+    try {
+      const { payload } = await jwtVerify(tokens.data.id_token, await this.keys(), {
+        issuer: this.config.oidc.issuer,
+        audience: clientId,
+        clockTolerance: CLOCK_TOLERANCE_S,
+        currentDate: this.now(),
+        requiredClaims: ["sub"],
+      });
+      if (payload.nonce !== pending.nonce) throw new Error("nonce mismatch");
+      subject = payload.sub!;
+    } catch (err) {
+      throw new AuthError("login_failed", `The ID token is invalid: ${(err as Error).message}`, 400);
+    }
+    if (!this.isAllowed(subject)) throw new AuthError("forbidden", `The account ${subject} is not allowed to use this server`, 403);
+    return { sessionId: this.createSession(subject), returnTo: pending.returnTo };
   }
 
-  renamePasskey(id: string, name: string): AuthPasskey {
-    const row = this.db.update(passkeys).set({ name }).where(eq(passkeys.id, id)).returning().get();
-    if (!row) throw new AuthError("not_found", "Passkey not found", 404);
-    return toPasskey(row);
+  /** Where the browser goes after signing out here, to end the IdP session too; null when the IdP has no such endpoint. */
+  async endSessionUrl(): Promise<string | null> {
+    let meta: IdpMetadata;
+    try {
+      meta = await this.metadata();
+    } catch {
+      return null;
+    }
+    if (!meta.end_session_endpoint) return null;
+    const url = new URL(meta.end_session_endpoint);
+    url.searchParams.set("client_id", this.config.oidc.clientId);
+    url.searchParams.set("post_logout_redirect_uri", `${this.config.origin}/login`);
+    return url.toString();
   }
 
-  deletePasskey(id: string): void {
-    const row = this.db.delete(passkeys).where(eq(passkeys.id, id)).returning().get();
-    if (!row) throw new AuthError("not_found", "Passkey not found", 404);
+  // -- Bearer access tokens ---------------------------------------------------
+
+  /** Verifies an IdP access token (JWT) issued for this server; returns its subject. */
+  async verifyAccessToken(token: string): Promise<string> {
+    let subject: string;
+    try {
+      const { payload } = await jwtVerify(token, await this.keys(), {
+        issuer: this.config.oidc.issuer,
+        audience: this.resources,
+        clockTolerance: CLOCK_TOLERANCE_S,
+        currentDate: this.now(),
+        requiredClaims: ["sub", "exp"],
+      });
+      // Some servers mark every token with `type`; a refresh token must never pass as an access token.
+      if (payload.type !== undefined && payload.type !== "access") throw new Error("not an access token");
+      subject = payload.sub!;
+    } catch (err) {
+      if (err instanceof AuthError) throw err;
+      const reason = err instanceof errors.JWTExpired ? "The access token has expired" : "The bearer token is invalid";
+      throw new AuthError("invalid_token", reason, 401);
+    }
+    if (!this.isAllowed(subject)) throw new AuthError("forbidden", `The account ${subject} is not allowed to use this server`, 403);
+    return subject;
   }
 
-  // -- Sessions -------------------------------------------------------------
+  // -- Sessions ---------------------------------------------------------------
 
-  createSession(): string {
+  createSession(subject: string): string {
     const id = randomSecret();
     this.db
       .insert(sessions)
-      .values({ idHash: sha256Hex(id), createdAt: this.iso(), lastSeenAt: this.iso(), expiresAt: this.iso(SESSION_TTL_MS) })
+      .values({ idHash: sha256Hex(id), subject, createdAt: this.iso(), lastSeenAt: this.iso(), expiresAt: this.iso(SESSION_TTL_MS) })
       .run();
     return id;
   }
 
-  /** Validates a session id, sliding its 30-day expiry forward; null when unknown or expired. */
+  /** Valid, unexpired session of a still-allowed subject; slides the expiry (at most hourly). */
   checkSession(id: string): SessionCheck | null {
     const idHash = sha256Hex(id);
     const row = this.db.select().from(sessions).where(eq(sessions.idHash, idHash)).get();
-    if (!row) return null;
-    const nowIso = this.iso();
-    if (row.expiresAt <= nowIso) {
-      this.db.delete(sessions).where(lte(sessions.expiresAt, nowIso)).run();
+    const nowMs = this.now().getTime();
+    if (!row || Date.parse(row.expiresAt) <= nowMs || !this.isAllowed(row.subject)) {
+      this.db.delete(sessions).where(lte(sessions.expiresAt, this.iso())).run();
+      if (row) this.db.delete(sessions).where(eq(sessions.idHash, idHash)).run();
       return null;
     }
-    const sinceSeen = this.now().getTime() - Date.parse(row.lastSeenAt);
-    if (sinceSeen < SESSION_REFRESH_MS) return { refreshed: false };
-    this.db.update(sessions).set({ lastSeenAt: nowIso, expiresAt: this.iso(SESSION_TTL_MS) }).where(eq(sessions.idHash, idHash)).run();
-    this.db.delete(sessions).where(lte(sessions.expiresAt, nowIso)).run();
+    if (nowMs - Date.parse(row.lastSeenAt) < SESSION_REFRESH_MS) return { refreshed: false };
+    this.db.update(sessions).set({ lastSeenAt: this.iso(), expiresAt: this.iso(SESSION_TTL_MS) }).where(eq(sessions.idHash, idHash)).run();
+    this.db.delete(sessions).where(lte(sessions.expiresAt, this.iso())).run();
     return { refreshed: true };
   }
 
   destroySession(id: string): void {
     this.db.delete(sessions).where(eq(sessions.idHash, sha256Hex(id))).run();
-  }
-
-  // -- API tokens -----------------------------------------------------------
-
-  createApiToken(name: string): ApiTokenCreated {
-    const plaintext = `${API_TOKEN_PREFIX}${randomSecret()}`;
-    const row = this.db
-      .insert(apiTokens)
-      .values({
-        id: randomBytes(9).toString("base64url"), // 12 chars of [A-Za-z0-9_-]
-        name,
-        tokenHash: sha256Hex(plaintext),
-        prefix: plaintext.slice(0, TOKEN_DISPLAY_LENGTH),
-        createdAt: this.iso(),
-      })
-      .returning()
-      .get();
-    return { token: toTokenInfo(row), plaintext };
-  }
-
-  /** Active (non-revoked) tokens, oldest first. */
-  listApiTokens(): ApiTokenInfo[] {
-    return this.db.select().from(apiTokens).where(isNull(apiTokens.revokedAt)).orderBy(asc(apiTokens.createdAt)).all().map(toTokenInfo);
-  }
-
-  revokeApiToken(id: string): void {
-    const row = this.db
-      .update(apiTokens)
-      .set({ revokedAt: this.iso() })
-      .where(and(eq(apiTokens.id, id), isNull(apiTokens.revokedAt)))
-      .returning()
-      .get();
-    if (!row) throw new AuthError("not_found", "API token not found", 404);
-  }
-
-  /** Validates a bearer token and records its use; returns the token id or null. */
-  checkApiToken(plaintext: string): string | null {
-    if (!plaintext.startsWith(API_TOKEN_PREFIX)) return null;
-    const row = this.db
-      .update(apiTokens)
-      .set({ lastUsedAt: this.iso() })
-      .where(and(eq(apiTokens.tokenHash, sha256Hex(plaintext)), isNull(apiTokens.revokedAt)))
-      .returning({ id: apiTokens.id })
-      .get();
-    return row?.id ?? null;
   }
 }

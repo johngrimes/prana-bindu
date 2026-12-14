@@ -19,19 +19,47 @@ describe("loadConfig", () => {
       dbFile: resolve("data/prana.db"),
       port: 3000,
       origin: "http://localhost:3000",
-      rpId: "localhost",
-      rpName: "prana-bindu",
       blob: { driver: "fs", dir: resolve("data") },
     });
     expect(c.timeZone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
   });
 
-  it("derives origin default from the port, RP ID from the origin hostname, and strips a trailing slash", () => {
+  it("derives origin default from the port and strips a trailing slash", () => {
     expect(loadConfig({ PRANA_PORT: "8080" }).origin).toBe("http://localhost:8080");
     const c = loadConfig({ PRANA_ORIGIN: "https://tasks.example.com:8443/", PRANA_TIMEZONE: "Australia/Brisbane" });
     expect(c.origin).toBe("https://tasks.example.com:8443");
-    expect(c.rpId).toBe("tasks.example.com");
     expect(c.timeZone).toBe("Australia/Brisbane");
+  });
+
+  const oidcEnv = {
+    PRANA_OIDC_ISSUER: "https://signet.example.com",
+    PRANA_OIDC_CLIENT_ID: "prana-web",
+    PRANA_OIDC_CLIENT_SECRET: "s3cret",
+    PRANA_OIDC_ALLOWED_SUBJECTS: " user-1 , ,user-2 ",
+  };
+
+  it("configures sign-in from PRANA_OIDC_*, keeping the issuer exactly and splitting the subject allowlist", () => {
+    expect(loadConfig({}).oidc).toBeUndefined();
+    expect(loadConfig(oidcEnv).oidc).toEqual({
+      issuer: "https://signet.example.com",
+      clientId: "prana-web",
+      clientSecret: "s3cret",
+      publicClientId: undefined,
+      allowedSubjects: ["user-1", "user-2"],
+    });
+    expect(loadConfig({ ...oidcEnv, PRANA_OIDC_ISSUER: "https://idp.example.com/realms/x/", PRANA_OIDC_PUBLIC_CLIENT_ID: "native" }).oidc).toMatchObject({
+      issuer: "https://idp.example.com/realms/x/",
+      publicClientId: "native",
+    });
+  });
+
+  it.each([
+    [{ PRANA_OIDC_PUBLIC_CLIENT_ID: "native" }, /PRANA_OIDC_ISSUER, PRANA_OIDC_CLIENT_ID, PRANA_OIDC_CLIENT_SECRET, PRANA_OIDC_ALLOWED_SUBJECTS/],
+    [{ ...oidcEnv, PRANA_OIDC_CLIENT_SECRET: "" }, /requires PRANA_OIDC_CLIENT_SECRET$/],
+    [{ ...oidcEnv, PRANA_OIDC_ALLOWED_SUBJECTS: " , " }, /requires PRANA_OIDC_ALLOWED_SUBJECTS$/],
+    [{ ...oidcEnv, PRANA_OIDC_ISSUER: "signet.example.com" }, /PRANA_OIDC_ISSUER: must be an http\(s\) URL/],
+  ])("names what sign-in is missing once any PRANA_OIDC_* variable is set (%o)", (env, message) => {
+    expect(() => loadConfig(env)).toThrow(message);
   });
 
   it("treats empty variables as unset", () => {

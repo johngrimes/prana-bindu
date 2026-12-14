@@ -4,13 +4,15 @@ prana-bindu is starting.
 WARNING: persistence is disabled. The database lives in an emptyDir volume and is
 lost whenever the pod is deleted. Set pranaBindu.persistence.enabled=true to keep it.
 {{- end }}
+{{- if not (or (hasKey .Values.pranaBindu.config "PRANA_OIDC_ISSUER") (hasKey .Values.pranaBindu.secretConfig "PRANA_OIDC_ISSUER")) }}
+
+WARNING: PRANA_OIDC_ISSUER is not set. The server does not start without a sign-in server:
+set PRANA_OIDC_ISSUER, PRANA_OIDC_CLIENT_ID, PRANA_OIDC_ALLOWED_SUBJECTS (config) and
+PRANA_OIDC_CLIENT_SECRET (secretConfig). See the chart README.
+{{- end }}
 {{- if not (hasKey .Values.pranaBindu.config "PRANA_ORIGIN") }}
 
-PRANA_ORIGIN is not set, so passkeys are bound to http://localhost:3000. Reach the app with:
+PRANA_ORIGIN is not set, so the sign-in server must send you back to http://localhost:3000. Reach the app with:
 
   kubectl --namespace {{ .Release.Namespace }} port-forward service/{{ .Release.Name }}-service 3000:{{ .Values.pranaBindu.service.port }}
 {{- end }}
-
-Enroll the first passkey (open the printed link within 15 minutes):
-
-  kubectl --namespace {{ .Release.Namespace }} exec deployment/{{ .Release.Name }}-deployment -- prana-bindu passkey enroll

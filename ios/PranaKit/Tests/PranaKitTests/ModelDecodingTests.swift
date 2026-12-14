@@ -108,16 +108,7 @@ struct ModelDecodingTests {
         let last = try decodeFixture(LastImport.self, "import_last")
         #expect(last.run?.counts["tasks"] == 16)
         let session = try decodeFixture(AuthSession.self, "session")
-        #expect(session.via == "token")
-        let tokens = try decodeFixture(Items<ApiToken>.self, "tokens").items
-        #expect(tokens.first?.prefix.hasPrefix("pb_") == true)
-        _ = try decodeFixture(Items<Passkey>.self, "passkeys")
-    }
-
-    @Test func decodesPasskey() throws {
-        let json = #"{"id":"p1","name":"MacBook","createdAt":"2026-01-01T00:00:00.000Z","lastUsedAt":null,"deviceType":"multiDevice","backedUp":true}"#
-        let passkey = try APIClient.decoder.decode(Passkey.self, from: Data(json.utf8))
-        #expect(passkey.name == "MacBook" && passkey.backedUp && passkey.lastUsedAt == nil)
+        #expect(session.authenticated && session.via == "bearer")
     }
 
     @Test func toleratesUnknownEnumValues() throws {

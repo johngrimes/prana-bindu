@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
+import { Navigate, Route, Routes, useLocation } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api, setUnauthorizedHandler } from "./api/client";
 import { usePerspectives, useSettings } from "./api/queries";
@@ -7,7 +7,7 @@ import { QuickEntryFromUrl, Shell } from "./components/Shell";
 import { Toasts } from "./components/Toasts";
 import { applyTheme } from "./lib/theme";
 import { perspectivePath, sortPerspectives } from "./lib/perspectives";
-import { AuthorizePage, EnrollPage, LoginPage } from "./pages/AuthPages";
+import { LoginPage, signInUrl } from "./pages/AuthPages";
 import { PerspectivePage, CustomPerspectivePage } from "./pages/PerspectivePage";
 import { ForecastPage } from "./pages/ForecastPage";
 import { ReviewPage } from "./pages/ReviewPage";
@@ -15,6 +15,7 @@ import { SearchPage } from "./pages/SearchPage";
 import { PerspectiveEditorPage } from "./pages/PerspectiveEditor";
 import { SettingsPage } from "./pages/SettingsPage";
 
+/** Unauthenticated visits go straight to the OAuth server, returning to the same page afterwards. */
 function RequireAuth({ children }: { children: ReactNode }) {
   const location = useLocation();
   const session = useQuery({
@@ -23,11 +24,16 @@ function RequireAuth({ children }: { children: ReactNode }) {
     retry: false,
     staleTime: 5 * 60_000,
   });
-  if (session.isPending) {
-    return <div className="flex h-full items-center justify-center text-muted" aria-busy="true">Loading…</div>;
-  }
-  if (session.isError || !session.data?.authenticated) {
-    return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+  const signedOut = session.isError || (session.isSuccess && !session.data.authenticated);
+  useEffect(() => {
+    if (signedOut) window.location.replace(signInUrl(location.pathname + location.search));
+  }, [signedOut, location.pathname, location.search]);
+  if (session.isPending || signedOut) {
+    return (
+      <div className="flex h-full items-center justify-center text-muted" aria-busy="true">
+        {signedOut ? "Signing in…" : "Loading…"}
+      </div>
+    );
   }
   return <>{children}</>;
 }
@@ -54,28 +60,16 @@ function HomeRedirect() {
 }
 
 export function App() {
-  const navigate = useNavigate();
   useEffect(() => {
     setUnauthorizedHandler(() => {
-      if (!/^\/(login|enroll)/.test(window.location.pathname)) {
-        navigate("/login", { replace: true, state: { from: window.location.pathname + window.location.search } });
-      }
+      if (window.location.pathname !== "/login") window.location.assign(signInUrl(window.location.pathname + window.location.search));
     });
-  }, [navigate]);
+  }, []);
 
   return (
     <>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
-        <Route path="/enroll" element={<EnrollPage />} />
-        <Route
-          path="/authorize"
-          element={
-            <RequireAuth>
-              <AuthorizePage />
-            </RequireAuth>
-          }
-        />
         <Route
           element={
             <RequireAuth>

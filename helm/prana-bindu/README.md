@@ -17,7 +17,8 @@ Deploys [prana-bindu](../../README.md), a single-user task manager. One Node pro
 - Helm 3.
 - A prana-bindu image. Build it from the repository root with `docker build -t prana-bindu .` and push it to a registry your cluster can pull from.
 - A storage class for persistence, if you enable it.
-- For anything other than `http://localhost`, a TLS-terminating ingress or load balancer. Browsers only allow passkeys on `https://` origins or `http://localhost`.
+- An OAuth 2.0 / OpenID Connect sign-in server, such as [Signet](https://github.com/aehrc/signet), with prana-bindu's clients registered. See [Sign-in](../../README.md#sign-in).
+- For anything other than `http://localhost`, a TLS-terminating ingress or load balancer.
 
 ## Installation
 
@@ -26,18 +27,17 @@ helm install prana-bindu ./helm/prana-bindu \
   --namespace prana-bindu --create-namespace \
   --set pranaBindu.image=registry.example.com/prana-bindu:0.1.0 \
   --set pranaBindu.persistence.enabled=true \
-  --set pranaBindu.config.PRANA_ORIGIN=https://tasks.example.com
+  --set pranaBindu.config.PRANA_ORIGIN=https://tasks.example.com \
+  --set pranaBindu.config.PRANA_OIDC_ISSUER=https://signet.example.com \
+  --set pranaBindu.config.PRANA_OIDC_CLIENT_ID=prana-web \
+  --set pranaBindu.config.PRANA_OIDC_PUBLIC_CLIENT_ID=prana-native \
+  --set pranaBindu.config.PRANA_OIDC_ALLOWED_SUBJECTS=<your sub> \
+  --set pranaBindu.secretConfig.PRANA_OIDC_CLIENT_SECRET=<client secret>
 ```
 
-Then enroll the first passkey. Open the printed link within 15 minutes:
+CLI commands run in the pod, for example `kubectl --namespace prana-bindu exec deployment/prana-bindu-deployment -- prana-bindu import <url>`.
 
-```bash
-kubectl --namespace prana-bindu exec deployment/prana-bindu-deployment -- prana-bindu passkey enroll
-```
-
-The other CLI commands run the same way, for example `prana-bindu token create "My script"`.
-
-The chart does not create an Ingress. Route all paths of your ingress (including `/mcp`, `/oauth` and `/.well-known`) to the Service `<release>-service` on port `80`, and set `PRANA_ORIGIN` to the public origin, because the WebAuthn RP ID is its hostname and MCP clients use it as the OAuth issuer.
+The chart does not create an Ingress. Route all paths of your ingress (including `/mcp` and `/.well-known`) to the Service `<release>-service` on port `80`, and set `PRANA_ORIGIN` to the public origin: the sign-in redirect URI and the audience of access tokens are built from it.
 
 ## Configuration
 
@@ -47,8 +47,8 @@ The chart does not create an Ingress. Route all paths of your ingress (including
 | `pranaBindu.imagePullPolicy` | Image pull policy | `Always` |
 | `pranaBindu.imagePullSecrets` | Pull secrets for private registries, e.g. `[{name: regcred}]` | `[]` |
 | `pranaBindu.resources` | Container resource requests and limits | `{}` |
-| `pranaBindu.config` | Map of environment variables, e.g. `PRANA_ORIGIN`, `PRANA_TIMEZONE`, `PRANA_BLOB_DRIVER` | `{}` |
-| `pranaBindu.secretConfig` | Map of environment variables stored in a Secret, e.g. `PRANA_S3_SECRET_ACCESS_KEY` | `{}` |
+| `pranaBindu.config` | Map of environment variables, e.g. `PRANA_ORIGIN`, `PRANA_OIDC_ISSUER`, `PRANA_TIMEZONE`, `PRANA_BLOB_DRIVER` | `{}` |
+| `pranaBindu.secretConfig` | Map of environment variables stored in a Secret, e.g. `PRANA_OIDC_CLIENT_SECRET`, `PRANA_S3_SECRET_ACCESS_KEY` | `{}` |
 | `pranaBindu.persistence.enabled` | Mount a PersistentVolumeClaim at `/data`. When disabled, `/data` is an `emptyDir` and is lost when the pod is deleted | `false` |
 | `pranaBindu.persistence.size` | Requested volume size | `1Gi` |
 | `pranaBindu.persistence.storageClassName` | Storage class. Unset uses the cluster default | `~` |
@@ -74,12 +74,16 @@ See the [application README](../../README.md#configuration) for every `PRANA_*` 
 
 ### Local evaluation
 
-With no `PRANA_ORIGIN`, passkeys are bound to `http://localhost:3000`, which works through a port-forward:
+With no `PRANA_ORIGIN`, the origin is `http://localhost:3000`, which works through a port-forward. Register `http://localhost:3000/api/v1/auth/callback` as the web client's redirect URI at the sign-in server:
 
 ```bash
 helm install prana-bindu ./helm/prana-bindu \
   --set pranaBindu.image=prana-bindu:latest \
-  --set pranaBindu.imagePullPolicy=IfNotPresent
+  --set pranaBindu.imagePullPolicy=IfNotPresent \
+  --set pranaBindu.config.PRANA_OIDC_ISSUER=https://signet.example.com \
+  --set pranaBindu.config.PRANA_OIDC_CLIENT_ID=prana-web \
+  --set pranaBindu.config.PRANA_OIDC_ALLOWED_SUBJECTS=<your sub> \
+  --set pranaBindu.secretConfig.PRANA_OIDC_CLIENT_SECRET=<client secret>
 kubectl port-forward service/prana-bindu-service 3000:80
 ```
 
@@ -92,6 +96,12 @@ pranaBindu:
   config:
     PRANA_ORIGIN: "https://tasks.example.com"
     PRANA_TIMEZONE: "Europe/London"
+    PRANA_OIDC_ISSUER: "https://signet.example.com"
+    PRANA_OIDC_CLIENT_ID: "prana-web"
+    PRANA_OIDC_PUBLIC_CLIENT_ID: "prana-native"
+    PRANA_OIDC_ALLOWED_SUBJECTS: "…"
+  secretConfig:
+    PRANA_OIDC_CLIENT_SECRET: "…"
   persistence:
     enabled: true
     size: "5Gi"

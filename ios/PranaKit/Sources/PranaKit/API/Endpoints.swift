@@ -32,7 +32,6 @@ public enum Endpoints {
     private struct TagId: Encodable { var tagId: String }
     private struct Batch<P: Encodable>: Encodable { var ids: [String]; var patch: P }
     private struct Outline: Encodable { var op: OutlineOperation; var ids: [String]; var groupId: String? }
-    private struct Name: Encodable { var name: String }
     private struct Empty: Encodable {}
 
     private struct Move: Encodable {
@@ -373,30 +372,4 @@ public enum Endpoints {
 
     /// `GET /auth/session`.
     public static func session() -> APIRequest<AuthSession> { APIRequest(method: .get, path: "/auth/session") }
-
-    /// `GET /auth/passkeys`.
-    public static func passkeys() -> APIRequest<Items<Passkey>> { APIRequest(method: .get, path: "/auth/passkeys") }
-
-    /// `PATCH /auth/passkeys/{id}`.
-    public static func renamePasskey(_ id: String, name: String) -> APIRequest<Passkey> {
-        APIRequest(method: .patch, path: "/auth/passkeys/\(seg(id))", body: json(Name(name: name)))
-    }
-
-    /// `DELETE /auth/passkeys/{id}`.
-    public static func deletePasskey(_ id: String) -> APIRequest<EmptyResponse> {
-        APIRequest(method: .delete, path: "/auth/passkeys/\(seg(id))")
-    }
-
-    /// `GET /auth/tokens`.
-    public static func tokens() -> APIRequest<Items<ApiToken>> { APIRequest(method: .get, path: "/auth/tokens") }
-
-    /// `POST /auth/tokens`.
-    public static func createToken(name: String) -> APIRequest<ApiTokenCreated> {
-        APIRequest(method: .post, path: "/auth/tokens", body: json(Name(name: name)))
-    }
-
-    /// `DELETE /auth/tokens/{id}`.
-    public static func revokeToken(_ id: String) -> APIRequest<EmptyResponse> {
-        APIRequest(method: .delete, path: "/auth/tokens/\(seg(id))")
-    }
 }

@@ -3,8 +3,8 @@
 import AppIntents
 import PranaKit
 
-/// "Add to inbox" on Apple Watch (spec §15 "Apple Watch"): the watch sends the request itself, with the credentials
-/// the phone gave it.
+/// "Add to inbox" on Apple Watch (spec §15 "Apple Watch"): the watch sends the request itself, with its own token set
+/// (authorized on the phone and refreshed by the watch).
 struct AddToInboxIntent: AppIntent {
     static let title: LocalizedStringResource = "Add to Inbox"
     static let description = IntentDescription("Adds an item to your Prana inbox.")
@@ -18,7 +18,7 @@ struct AddToInboxIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
-        let outcome = await InboxCapture(credentials: KeychainCredentialStore().load()).add(text)
+        let outcome = await InboxCapture(tokens: .shared).add(text)
         return .result(value: text, dialog: IntentDialog(stringLiteral: outcome.dialog(for: text)))
     }
 }

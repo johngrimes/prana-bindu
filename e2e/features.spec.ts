@@ -115,21 +115,3 @@ test("changing the date format is reflected in dates", async ({ signedIn: page, 
   await page.getByLabel("Date format").selectOption("MM/dd/yyyy");
   await expect(page.getByLabel("Date format")).toHaveValue("MM/dd/yyyy");
 });
-
-test("create an API token, use it, and revoke it", async ({ signedIn: page, playwright, baseURL }) => {
-  await page.goto("/settings");
-  const name = uniq("CLI token");
-  await page.getByLabel("Token name").fill(name);
-  await page.getByRole("button", { name: "Create token" }).click();
-  const plaintext = (await page.getByTestId("token-plaintext").textContent())?.trim() ?? "";
-  expect(plaintext).toMatch(/^pb_/);
-  await page.getByRole("button", { name: "Done" }).click();
-  await expect(page.getByTestId("api-token").filter({ hasText: name })).toBeVisible();
-
-  const bearer = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { Authorization: `Bearer ${plaintext}` } });
-  expect((await bearer.get("/api/v1/settings")).status()).toBe(200);
-  await page.getByRole("button", { name: `Revoke ${name}` }).click();
-  await expect(page.getByTestId("api-token").filter({ hasText: name })).toHaveCount(0);
-  expect((await bearer.get("/api/v1/settings")).status()).toBe(401);
-  await bearer.dispose();
-});

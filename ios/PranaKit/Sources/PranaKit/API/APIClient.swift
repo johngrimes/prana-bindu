@@ -95,7 +95,7 @@ public struct APIResponse<T: Sendable>: Sendable {
 public enum APIError: Error, Sendable, Equatable {
     /// The server answered 4xx/5xx with `{error:{code,message}}` (or a non-JSON body: code `http_<status>`).
     case server(status: Int, code: String, message: String)
-    /// The server answered 401: the token is missing, invalid or revoked.
+    /// The server answered 401 even after a refresh, or the refresh found the user signed out.
     case unauthorized(message: String)
     /// The server could not be reached (URLError etc.); worth retrying.
     case transport(String)
@@ -123,19 +123,25 @@ public enum APIError: Error, Sendable, Equatable {
     }
 }
 
-/// Talks to a prana-bindu server's REST API (`<origin>/api/v1`) with a bearer token.
+/// Talks to a prana-bindu server's REST API (`<origin>/api/v1`) with a bearer access token. A 401 asks the token
+/// source for a fresh token and retries once.
 public struct APIClient: Sendable {
     /// The server origin, e.g. `https://tasks.example.org`.
     public let origin: URL
-    /// The API token (`pb_…`).
-    public let token: String
+    /// Where the bearer token comes from.
+    public let tokens: any AccessTokenSource
     private let session: URLSession
 
     /// Creates a client.
-    public init(origin: URL, token: String, session: URLSession = .shared) {
+    public init(origin: URL, tokens: any AccessTokenSource, session: URLSession = .shared) {
         self.origin = origin
-        self.token = token
+        self.tokens = tokens
         self.session = session
+    }
+
+    /// Creates a client with one access token that is never refreshed.
+    public init(origin: URL, token: String, session: URLSession = .shared) {
+        self.init(origin: origin, tokens: FixedAccessToken(token), session: session)
     }
 
     /// The JSON decoder for server responses.
@@ -157,8 +163,20 @@ public struct APIClient: Sendable {
         return components.url!
     }
 
-    /// Sends `request`; writes pass an `Idempotency-Key` so a retry applies once.
+    /// Sends `request`; writes pass an `Idempotency-Key` so a retry applies once. A 401 is retried once with a
+    /// refreshed token (the rejected request changed nothing).
     public func send<T: Decodable & Sendable>(_ request: APIRequest<T>, idempotencyKey: String? = nil) async throws(APIError) -> APIResponse<T> {
+        if Task.isCancelled { throw .cancelled }
+        let token = try await tokens.accessToken()
+        do throws(APIError) {
+            return try await send(request, token: token, idempotencyKey: idempotencyKey)
+        } catch {
+            guard case .unauthorized = error, let fresh = try await tokens.accessToken(replacing: token) else { throw error }
+            return try await send(request, token: fresh, idempotencyKey: idempotencyKey)
+        }
+    }
+
+    private func send<T: Decodable & Sendable>(_ request: APIRequest<T>, token: String, idempotencyKey: String?) async throws(APIError) -> APIResponse<T> {
         var urlRequest = URLRequest(url: url(for: request))
         urlRequest.httpMethod = request.method.rawValue
         urlRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
