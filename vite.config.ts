@@ -16,8 +16,7 @@ export default defineConfig({
     proxy: {
       "/api": apiTarget,
       "/mcp": apiTarget,
-      "/oauth": apiTarget,
-      "/.well-known/oauth-": apiTarget,
+      "/.well-known/oauth-protected-resource": apiTarget,
     },
   },
   test: {

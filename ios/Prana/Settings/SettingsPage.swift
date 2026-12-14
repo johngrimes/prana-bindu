@@ -1,13 +1,16 @@
 // Author: John Grimes
 
+import AuthenticationServices
 import PranaKit
 import SwiftUI
 
 /// Settings (spec §6), port of `src/web/pages/SettingsPage.tsx`: the settings of spec §1.2 with Restore Defaults
-/// (instant writes), the server and Sign Out, passkeys, API tokens and the last import (these wait for the server).
+/// (instant writes), the server, Sign In on Apple Watch and Sign Out, and the last import (this waits for the server).
 struct SettingsPage: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.webAuthenticationSession) private var webAuthenticationSession
     @State private var account: AccountSettings?
+    @State private var signingInWatch = false
 
     var body: some View {
         Form {
@@ -15,14 +18,19 @@ struct SettingsPage: View {
             Section("Server and account") {
                 LabeledContent("Server", value: store.credentials?.origin.absoluteString ?? "")
                     .accessibilityIdentifier("settings.server")
+                if WatchCredentialSender.shared.canSignInWatch {
+                    Button("Sign In on Apple Watch", systemImage: "applewatch") {
+                        Task { await signInWatch() }
+                    }
+                    .disabled(signingInWatch)
+                    .accessibilityIdentifier("settings.signInWatch")
+                }
                 Button("Sign Out", role: .destructive) {
                     Task { await store.signOut() }
                 }
                 .accessibilityIdentifier("settings.signOut")
             }
             if let account {
-                PasskeysSection(account: account)
-                ApiTokensSection(account: account)
                 ImportSection(account: account)
             }
         }
@@ -35,6 +43,20 @@ struct SettingsPage: View {
             let model = account ?? AccountSettings(store: store)
             account = model
             await model.load()
+        }
+    }
+
+    /// Authorizes the watch again (e.g. after the watch app was installed, or the first attempt was cancelled).
+    private func signInWatch() async {
+        guard let origin = store.credentials?.origin else { return }
+        signingInWatch = true
+        defer { signingInWatch = false }
+        if let message = await WatchCredentialSender.shared.signInWatch(
+            origin: origin, authorize: WebSignIn.authorize(with: webAuthenticationSession))
+        {
+            store.toast(message, kind: .error)
+        } else {
+            store.toast("Apple Watch signed in")
         }
     }
 }

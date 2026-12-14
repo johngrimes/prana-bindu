@@ -14,7 +14,7 @@ struct AppStoreInspectorTests {
     func makeStore() -> (AppStore, URL) {
         let server = self.server
         let origin = StubURLProtocol.register { server.handle($0) }
-        try? credentials.save(Credentials(origin: origin, token: "pb_test"))
+        try? credentials.save(Credentials.test(origin))
         return (AppStore(credentialStore: credentials, session: StubURLProtocol.session()), origin)
     }
 

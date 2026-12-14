@@ -1,22 +1,11 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
-import { getCookie } from "hono/cookie";
+import type { Context } from "hono";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
-import {
-  ApiError,
-  ApiTokenCreate,
-  ApiTokenCreated,
-  ApiTokenInfo,
-  AuthPasskey,
-  AuthSession,
-  EnrollOptionsRequest,
-  EnrollVerifyRequest,
-  PasskeyRename,
-  WebAuthnCredentialResponse,
-} from "../../shared/schemas.js";
+import { ApiError, AuthConfigInfo, AuthSession, LogoutResult } from "../../shared/schemas.js";
 import { validationHook } from "../errors.js";
-import { assertCsrf, clearSessionCookie, requireAuth, resolveAuth, setSessionCookie, type AuthEnv } from "./middleware.js";
-import { AuthError, SESSION_COOKIE, type AuthService } from "./service.js";
+import { assertCsrf, clearSessionCookie, resolveAuth, secureCookies, setSessionCookie, type AuthEnv } from "./middleware.js";
+import { AuthError, CALLBACK_PATH, LOGIN_COOKIE, LOGIN_TTL_MS, SESSION_COOKIE, type AuthService } from "./service.js";
 
 const tags = ["Auth"];
 const PUBLIC: [] = [];
@@ -24,18 +13,14 @@ const json = <T extends z.ZodType>(schema: T, description: string) => ({
   content: { "application/json": { schema } },
   description,
 });
-const jsonBody = <T extends z.ZodType>(schema: T) => ({ content: { "application/json": { schema } }, required: true });
-const errors = {
-  400: json(ApiError, "Invalid request or failed verification"),
-  401: json(ApiError, "Not authenticated"),
-  403: json(ApiError, "Missing X-Requested-With: prana-bindu header"),
-};
-const IdParam = z.object({ id: z.string().min(1) });
 
-const CreationOptions = z
-  .looseObject({ challenge: z.string(), rp: z.looseObject({ id: z.string().optional(), name: z.string() }) })
-  .describe("PublicKeyCredentialCreationOptionsJSON");
-const RequestOptions = z.looseObject({ challenge: z.string() }).describe("PublicKeyCredentialRequestOptionsJSON");
+/** Errors shown on the sign-in page after a failed attempt (`/login?error=…`). */
+export type LoginErrorCode = "access_denied" | "forbidden" | "idp_unavailable" | "failed";
+
+/** Same-origin path only (`/x`, never `//host`, `/\host` or control characters); anything else returns to the start page. */
+const safeReturnTo = (value: string | undefined): string =>
+  // eslint-disable-next-line no-control-regex -- matching control characters is the point
+  value && /^\/(?![/\\])[^\x00-\x1f\x7f]*$/.test(value) ? value : "/";
 
 const routes = {
   session: createRoute({
@@ -44,172 +29,103 @@ const routes = {
     tags,
     summary: "Current authentication state",
     security: PUBLIC,
-    responses: { 200: json(AuthSession, "Authenticated"), 401: errors[401] },
+    responses: { 200: json(AuthSession, "Authenticated"), 401: json(ApiError, "Not authenticated") },
   }),
-  loginOptions: createRoute({
-    method: "post",
-    path: "/login/options",
+  config: createRoute({
+    method: "get",
+    path: "/config",
     tags,
-    summary: "Start passkey sign-in (discoverable credential)",
+    summary: "How native clients sign in: the OAuth server, the public client id and the resource to request",
     security: PUBLIC,
-    responses: { 200: json(RequestOptions, "WebAuthn request options"), 403: errors[403] },
+    responses: { 200: json(AuthConfigInfo, "Sign-in configuration") },
   }),
-  loginVerify: createRoute({
-    method: "post",
-    path: "/login/verify",
+  login: createRoute({
+    method: "get",
+    path: "/login",
     tags,
-    summary: "Finish passkey sign-in; sets the pb_session cookie",
+    summary: "Start browser sign-in: redirects to the OAuth server",
     security: PUBLIC,
-    request: { body: jsonBody(WebAuthnCredentialResponse) },
-    responses: { 200: json(AuthSession, "Signed in"), ...errors },
+    request: { query: z.object({ returnTo: z.string().optional() }) },
+    responses: { 302: { description: "To the OAuth server's authorization endpoint (or back to /login with an error)" } },
+  }),
+  callback: createRoute({
+    method: "get",
+    path: "/callback",
+    tags,
+    summary: "OAuth redirect URI: finishes sign-in and sets the pb_session cookie",
+    security: PUBLIC,
+    request: {
+      query: z.object({
+        code: z.string().optional(),
+        state: z.string().optional(),
+        error: z.string().optional(),
+        iss: z.string().optional(),
+      }),
+    },
+    responses: { 302: { description: "To the page sign-in started from, or to /login?error=… on failure" } },
   }),
   logout: createRoute({
     method: "post",
     path: "/logout",
     tags,
-    summary: "Destroy the current session",
+    summary: "Destroy the current session; returns where to end the OAuth server's session",
     security: PUBLIC,
-    responses: { 204: { description: "Signed out" }, 403: errors[403] },
-  }),
-  enrollOptions: createRoute({
-    method: "post",
-    path: "/enroll/options",
-    tags,
-    summary: "Start passkey registration (enrollment token or active session)",
-    security: PUBLIC,
-    request: { body: jsonBody(EnrollOptionsRequest) },
-    responses: { 200: json(CreationOptions, "WebAuthn creation options"), ...errors },
-  }),
-  enrollVerify: createRoute({
-    method: "post",
-    path: "/enroll/verify",
-    tags,
-    summary: "Finish passkey registration; with a token it also signs in",
-    security: PUBLIC,
-    request: { body: jsonBody(EnrollVerifyRequest) },
-    responses: { 201: json(AuthPasskey, "Passkey registered"), ...errors },
-  }),
-  listPasskeys: createRoute({
-    method: "get",
-    path: "/passkeys",
-    tags,
-    summary: "List passkeys",
-    responses: { 200: json(z.object({ items: z.array(AuthPasskey) }), "Passkeys"), 401: errors[401] },
-  }),
-  renamePasskey: createRoute({
-    method: "patch",
-    path: "/passkeys/{id}",
-    tags,
-    summary: "Rename a passkey",
-    request: { params: IdParam, body: jsonBody(PasskeyRename) },
-    responses: { 200: json(AuthPasskey, "Renamed"), ...errors, 404: json(ApiError, "Not found") },
-  }),
-  deletePasskey: createRoute({
-    method: "delete",
-    path: "/passkeys/{id}",
-    tags,
-    summary: "Delete a passkey",
-    request: { params: IdParam },
-    responses: { 204: { description: "Deleted" }, ...errors, 404: json(ApiError, "Not found") },
-  }),
-  listTokens: createRoute({
-    method: "get",
-    path: "/tokens",
-    tags,
-    summary: "List active API tokens",
-    responses: { 200: json(z.object({ items: z.array(ApiTokenInfo) }), "Tokens"), 401: errors[401] },
-  }),
-  createToken: createRoute({
-    method: "post",
-    path: "/tokens",
-    tags,
-    summary: "Create an API token (plaintext returned once)",
-    request: { body: jsonBody(ApiTokenCreate) },
-    responses: { 201: json(ApiTokenCreated, "Created"), ...errors },
-  }),
-  revokeToken: createRoute({
-    method: "delete",
-    path: "/tokens/{id}",
-    tags,
-    summary: "Revoke an API token",
-    request: { params: IdParam },
-    responses: { 204: { description: "Revoked" }, ...errors, 404: json(ApiError, "Not found") },
+    responses: { 200: json(LogoutResult, "Signed out"), 403: json(ApiError, "Missing X-Requested-With: prana-bindu header") },
   }),
 };
 
-/** `/api/v1/auth` routes (docs/spec.md §9 Auth row). Login and enrollment are public; the rest require auth. */
+/** `/api/v1/auth` routes (docs/spec.md §9 Auth row); all public. */
 export function createAuthRoutes({ auth }: { auth: AuthService }): OpenAPIHono<AuthEnv> {
   const app = new OpenAPIHono<AuthEnv>({ defaultHook: validationHook });
-  const authed = requireAuth(auth);
-  for (const path of ["/passkeys", "/passkeys/*", "/tokens", "/tokens/*"]) app.use(path, authed);
+  const loginCookie = { path: CALLBACK_PATH, secure: secureCookies(auth) };
+  const failLogin = (c: Context, error: LoginErrorCode) => c.redirect(`/login?error=${error}`, 302);
 
-  app.openapi(routes.session, (c) => {
-    const info = resolveAuth(c, auth);
+  app.openapi(routes.session, async (c) => {
+    const info = await resolveAuth(c, auth);
     if (!info) throw new AuthError("unauthorized", "Not signed in", 401);
     return c.json({ authenticated: true as const, via: info.kind }, 200);
   });
 
-  app.openapi(routes.loginOptions, async (c) => {
-    assertCsrf(c);
-    return c.json(await auth.authenticationOptions(), 200);
+  app.openapi(routes.config, (c) => c.json(auth.publicConfig(), 200));
+
+  app.openapi(routes.login, async (c) => {
+    let pending;
+    try {
+      pending = await auth.beginLogin(safeReturnTo(c.req.valid("query").returnTo));
+    } catch (err) {
+      if (!(err instanceof AuthError)) throw err;
+      console.error(`[prana-bindu] sign-in: ${err.message}`);
+      return failLogin(c, "idp_unavailable");
+    }
+    setCookie(c, LOGIN_COOKIE, pending.state, { ...loginCookie, httpOnly: true, sameSite: "Lax", maxAge: LOGIN_TTL_MS / 1000 });
+    return c.redirect(pending.url, 302);
   });
 
-  app.openapi(routes.loginVerify, async (c) => {
-    assertCsrf(c);
-    const response = c.req.valid("json") as unknown as AuthenticationResponseJSON;
-    setSessionCookie(c, auth, await auth.login(response));
-    return c.json({ authenticated: true as const, via: "session" as const }, 200);
+  app.openapi(routes.callback, async (c) => {
+    const { code, state, error, iss } = c.req.valid("query");
+    const expected = getCookie(c, LOGIN_COOKIE);
+    deleteCookie(c, LOGIN_COOKIE, loginCookie);
+    if (error !== undefined) return failLogin(c, error === "access_denied" ? "access_denied" : "failed");
+    // The state must be the one this browser was given (login CSRF); RFC 9207 `iss` guards against mix-up.
+    if (!code || !state || state !== expected || (iss !== undefined && iss !== auth.config.oidc.issuer)) return failLogin(c, "failed");
+    let result;
+    try {
+      result = await auth.completeLogin(state, code);
+    } catch (err) {
+      if (!(err instanceof AuthError)) throw err;
+      console.error(`[prana-bindu] sign-in: ${err.message}`);
+      return failLogin(c, err.code === "forbidden" || err.code === "idp_unavailable" ? err.code : "failed");
+    }
+    setSessionCookie(c, auth, result.sessionId);
+    return c.redirect(result.returnTo, 302);
   });
 
-  app.openapi(routes.logout, (c) => {
+  app.openapi(routes.logout, async (c) => {
     assertCsrf(c);
     const sessionId = getCookie(c, SESSION_COOKIE);
     if (sessionId) auth.destroySession(sessionId);
     clearSessionCookie(c, auth);
-    return c.body(null, 204);
-  });
-
-  app.openapi(routes.enrollOptions, async (c) => {
-    assertCsrf(c);
-    const { token } = c.req.valid("json");
-    if (token !== undefined) auth.assertEnrollmentToken(token);
-    else if (resolveAuth(c, auth)?.kind !== "session") {
-      throw new AuthError("unauthorized", "An enrollment token or an active session is required", 401);
-    }
-    return c.json(await auth.registrationOptions(), 200);
-  });
-
-  app.openapi(routes.enrollVerify, async (c) => {
-    assertCsrf(c);
-    const { token, name, response } = c.req.valid("json");
-    const registration = response as unknown as RegistrationResponseJSON;
-    if (token === undefined) {
-      if (resolveAuth(c, auth)?.kind !== "session") {
-        throw new AuthError("unauthorized", "An enrollment token or an active session is required", 401);
-      }
-      return c.json(await auth.registerPasskey(registration, name), 201);
-    }
-    const passkey = await auth.registerPasskey(registration, name, token);
-    setSessionCookie(c, auth, auth.createSession());
-    return c.json(passkey, 201);
-  });
-
-  app.openapi(routes.listPasskeys, (c) => c.json({ items: auth.listPasskeys() }, 200));
-
-  app.openapi(routes.renamePasskey, (c) => c.json(auth.renamePasskey(c.req.valid("param").id, c.req.valid("json").name), 200));
-
-  app.openapi(routes.deletePasskey, (c) => {
-    auth.deletePasskey(c.req.valid("param").id);
-    return c.body(null, 204);
-  });
-
-  app.openapi(routes.listTokens, (c) => c.json({ items: auth.listApiTokens() }, 200));
-
-  app.openapi(routes.createToken, (c) => c.json(auth.createApiToken(c.req.valid("json").name), 201));
-
-  app.openapi(routes.revokeToken, (c) => {
-    auth.revokeApiToken(c.req.valid("param").id);
-    return c.body(null, 204);
+    return c.json({ redirectTo: await auth.endSessionUrl() }, 200);
   });
 
   return app;

@@ -5,10 +5,10 @@ import Testing
 
 @testable import PranaKit
 
-/// Credentials (origin + API token) are kept in the Keychain, shared with the extensions; tests and previews use an
+/// Credentials (origin + token set) are kept in the Keychain, shared with the extensions; tests and previews use an
 /// in-memory store behind the same protocol.
 struct CredentialStoreTests {
-    let sample = Credentials(origin: URL(string: "https://tasks.example.org")!, token: "pb_abc")
+    let sample = Credentials.test(URL(string: "https://tasks.example.org")!, accessToken: "access-abc", refreshToken: "refresh-abc", expiresAt: Date(timeIntervalSince1970: 1_800_000_000))
 
     @Test func inMemoryStoreSavesLoadsAndDeletes() throws {
         // Arrange
@@ -30,7 +30,7 @@ struct CredentialStoreTests {
         try store.save(sample)
         #expect(store.load() == sample)
         // Saving again replaces the item rather than failing as a duplicate.
-        let other = Credentials(origin: URL(string: "http://localhost:3999")!, token: "pb_other")
+        let other = Credentials.test(URL(string: "http://localhost:3999")!, accessToken: "access-other")
         try store.save(other)
         #expect(store.load() == other)
         store.delete()

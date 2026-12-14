@@ -8,6 +8,9 @@ process.env.PRANA_E2E_DATA_DIR ??= mkdtempSync(join(tmpdir(), "prana-e2e-"));
 const port = Number(process.env.PRANA_E2E_PORT ?? 3917);
 const origin = `http://localhost:${port}`;
 process.env.PRANA_E2E_ORIGIN = origin;
+const idpPort = Number(process.env.PRANA_E2E_IDP_PORT ?? 3918);
+const issuer = `http://localhost:${idpPort}`;
+process.env.PRANA_E2E_ISSUER = issuer;
 
 export default defineConfig({
   testDir: "e2e",
@@ -27,17 +30,30 @@ export default defineConfig({
     locale: "en-AU",
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 860 } } }],
-  webServer: {
-    command: process.env.PRANA_E2E_SKIP_BUILD ? "node dist/server/cli/main.js serve" : "npm run build && node dist/server/cli/main.js serve",
-    url: `${origin}/api/v1/openapi.json`,
-    timeout: 240_000,
-    reuseExistingServer: false,
-    stdout: "pipe",
-    env: {
-      PRANA_DATA_DIR: process.env.PRANA_E2E_DATA_DIR,
-      PRANA_PORT: String(port),
-      PRANA_ORIGIN: origin,
-      PRANA_BLOB_DRIVER: "fs",
+  webServer: [
+    {
+      // Test-only OIDC provider standing in for Signet: signs in `user-1` without a login page.
+      command: `npx tsx test/fake-idp.ts --port ${idpPort}`,
+      url: `${issuer}/.well-known/openid-configuration`,
+      reuseExistingServer: false,
     },
-  },
+    {
+      command: process.env.PRANA_E2E_SKIP_BUILD ? "node dist/server/cli/main.js serve" : "npm run build && node dist/server/cli/main.js serve",
+      url: `${origin}/api/v1/openapi.json`,
+      timeout: 240_000,
+      reuseExistingServer: false,
+      stdout: "pipe",
+      env: {
+        PRANA_DATA_DIR: process.env.PRANA_E2E_DATA_DIR,
+        PRANA_PORT: String(port),
+        PRANA_ORIGIN: origin,
+        PRANA_BLOB_DRIVER: "fs",
+        PRANA_OIDC_ISSUER: issuer,
+        PRANA_OIDC_CLIENT_ID: "prana-web",
+        PRANA_OIDC_CLIENT_SECRET: "prana-web-secret",
+        PRANA_OIDC_PUBLIC_CLIENT_ID: "prana-native",
+        PRANA_OIDC_ALLOWED_SUBJECTS: "user-1",
+      },
+    },
+  ],
 });

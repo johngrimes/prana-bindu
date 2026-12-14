@@ -1,6 +1,6 @@
 // Global commands shared by the header, menus and keyboard shortcuts.
 import { api } from "../api/client";
-import type { History } from "../../shared/schemas";
+import type { History, LogoutResult } from "../../shared/schemas";
 import { actions, keys, queryClient, refreshAll } from "../api/queries";
 import { toast } from "../components/Toasts";
 import type { RowChange } from "./optimistic";
@@ -69,13 +69,17 @@ export function refresh(): void {
   toast("Refreshed", { durationMs: 1500 });
 }
 
-/** Signing out waits for unsent changes first (auth is not part of the instant write queue). */
+/**
+ * Signing out waits for unsent changes first (auth is not part of the instant write queue), ends the prana session,
+ * then the sign-in server's session when it offers that.
+ */
 export async function signOut(): Promise<void> {
   await whenIdle();
+  let next = "/login";
   try {
-    await api.post("/auth/logout", {}, { allowUnauthorized: true });
+    next = (await api.post<LogoutResult>("/auth/logout", {}, { allowUnauthorized: true })).redirectTo ?? next;
   } finally {
     queryClient.clear();
-    window.location.assign("/login");
+    window.location.assign(next);
   }
 }

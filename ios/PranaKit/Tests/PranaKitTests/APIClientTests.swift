@@ -10,7 +10,7 @@ import Testing
 struct APIClientTests {
     private func client(_ handler: @escaping StubURLProtocol.Handler) -> (APIClient, URL) {
         let origin = StubURLProtocol.register(handler)
-        return (APIClient(origin: origin, token: "pb_secret", session: StubURLProtocol.session()), origin)
+        return (APIClient(origin: origin, token: "access-secret", session: StubURLProtocol.session()), origin)
     }
 
     @Test func sendsBearerTokenToApiV1AndDecodes() async throws {
@@ -23,7 +23,7 @@ struct APIClientTests {
         let request = try #require(StubURLProtocol.requests(for: origin).first)
         #expect(request.method == "GET")
         #expect(request.url.path() == "/api/v1/settings")
-        #expect(request.headers["Authorization"] == "Bearer pb_secret")
+        #expect(request.headers["Authorization"] == "Bearer access-secret")
         #expect(request.headers["Idempotency-Key"] == nil)
         #expect(response.value.dateFormat.rawValue.isEmpty == false)
         #expect(response.undo == UndoHeaders(steps: nil, step: nil, previous: nil))
@@ -174,11 +174,7 @@ struct APIClientTests {
         #expect(StubURLProtocol.requests(for: origin).map { $0.url.path() } == ["/api/v1/history", "/api/v1/history"])
     }
 
-    @Test func authEndpointsUseAuthPrefix() {
-        #expect(Endpoints.passkeys().path == "/auth/passkeys")
-        #expect(Endpoints.renamePasskey("p1", name: "Phone").method == .patch)
-        #expect(Endpoints.revokeToken("tok").path == "/auth/tokens/tok")
-        #expect(Endpoints.createToken(name: "iPhone").method == .post)
+    @Test func sessionEndpointUsesAuthPrefix() {
         #expect(Endpoints.session().path == "/auth/session")
     }
 }

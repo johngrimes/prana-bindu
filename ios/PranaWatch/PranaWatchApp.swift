@@ -3,7 +3,7 @@
 import PranaKit
 import SwiftUI
 
-/// The watch app: one-screen capture to the inbox. Credentials come from the phone over WatchConnectivity.
+/// The watch app: one-screen capture to the inbox. Its token set comes from the phone over WatchConnectivity.
 @main
 struct PranaWatchApp: App {
     @State private var connection = PhoneConnection.shared
@@ -86,8 +86,10 @@ struct CaptureView: View {
     private func add() async {
         isAdding = true
         let name = text
-        let outcome = await InboxCapture(credentials: connection.credentials).add(name)
+        let outcome = await InboxCapture(tokens: .shared).add(name)
         isAdding = false
+        // A refresh may have signed the watch out.
+        connection.reload()
         if outcome.isAdded {
             status = .added("Added")
             text = ""

@@ -125,7 +125,7 @@ public enum ForecastWidgetState: Sendable, Hashable {
     case forecast(ForecastWidgetCache, stale: Bool)
     /// No credentials saved.
     case signedOut
-    /// The server answered 401.
+    /// The server answered 401 even after a refresh, or the refresh token was rejected.
     case unauthorized
     /// No answer (or no usable one) and nothing cached for this server.
     case unreachable(origin: URL, reason: String)
@@ -138,7 +138,7 @@ public enum ForecastWidgetState: Sendable, Hashable {
         switch self {
         case .forecast: ""
         case .signedOut: "Sign in to Prana"
-        case .unauthorized: "Token rejected. Open Prana to sign in again."
+        case .unauthorized: "Signed out. Open Prana to sign in again."
         case .unreachable(let origin, let reason):
             "Can't reach \(ForecastWidgetLoader.host(of: origin))." + (reason.isEmpty ? "" : " \(reason)")
         }
@@ -180,11 +180,11 @@ public struct ForecastWidgetLoader: Sendable {
     /// When the timeline should be refreshed.
     public static func nextRefresh(after now: Date) -> Date { now.addingTimeInterval(refreshInterval) }
 
-    /// Loads the forecast: caches and returns it, or returns the cache (stale) unless the token was rejected, or the
-    /// failure.
-    public func load(credentials: Credentials?, now: Date) async -> ForecastWidgetState {
-        guard let credentials else { return .signedOut }
-        let client = APIClient(origin: credentials.origin, token: credentials.token, session: session)
+    /// Loads the forecast with the token set `tokens` manages: caches and returns it, or returns the cache (stale)
+    /// unless the user was signed out, or the failure.
+    public func load(tokens: TokenManager, now: Date) async -> ForecastWidgetState {
+        guard let credentials = tokens.store.load() else { return .signedOut }
+        let client = APIClient(origin: credentials.origin, tokens: tokens, session: session)
         async let forecast = Self.result { () async throws(APIError) in
             try await client.send(Endpoints.forecast(days: ForecastWidgetModel.days)).value
         }
@@ -197,7 +197,8 @@ public struct ForecastWidgetLoader: Sendable {
             cacheStore.write(cache)
             return .forecast(cache, stale: false)
         case (.failure(.unauthorized), _), (_, .failure(.unauthorized)):
-            return .unauthorized
+            // A rejected refresh token deleted the credentials: the widget asks to sign in.
+            return tokens.store.load() == nil ? .signedOut : .unauthorized
         case (.failure(let error), _), (_, .failure(let error)):
             if let cache = cacheStore.read(origin: credentials.origin) { return .forecast(cache, stale: true) }
             return .unreachable(origin: credentials.origin, reason: Self.reason(error))

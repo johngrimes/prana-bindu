@@ -11,8 +11,8 @@ export function defaultWebDir(): string {
   return here.split(sep).includes("dist") ? resolve(here, "../../web") : resolve(here, "../../dist/web");
 }
 
-/** Paths owned by the API, MCP and OAuth; never answered with the SPA shell. */
-const isServerPath = (path: string): boolean => /^\/(api|mcp|oauth)(\/|$)|^\/\.well-known\/oauth-/.test(path);
+/** Paths owned by the API, MCP and the protected resource metadata; never answered with the SPA shell. */
+const isServerPath = (path: string): boolean => /^\/(api|mcp)(\/|$)|^\/\.well-known\/oauth-/.test(path);
 
 /**
  * Serves files from `webDir` and falls back to `index.html` for other GET/HEAD navigations

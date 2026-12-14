@@ -9,7 +9,7 @@ import Testing
 /// widget fetches `/forecast?days=5` and `/settings`, caches what it draws (never the token), falls back to the cache
 /// unless the token was rejected, and names the server when nothing is cached.
 struct ForecastWidgetLoaderTests {
-    private let token = "pb_secret_widget"
+    private let token = "widget-access"
 
     private func scenario() throws -> WidgetScenario { try WidgetScenario.load("typical") }
 
@@ -38,7 +38,7 @@ struct ForecastWidgetLoaderTests {
         let origin = try server(scenario)
         let directory = tempDirectory()
         // Act
-        let state = await loader(directory).load(credentials: Credentials(origin: origin, token: token), now: scenario.nowDate)
+        let state = await loader(directory).load(tokens: .test(.test(origin, accessToken: token)), now: scenario.nowDate)
         // Assert
         let requests = StubURLProtocol.requests(for: origin)
         #expect(requests.map { "\($0.url.path())?\($0.url.query() ?? "")" }.sorted() == ["/api/v1/forecast?days=5", "/api/v1/settings?"])
@@ -63,7 +63,7 @@ struct ForecastWidgetLoaderTests {
         let scenario = try scenario()
         let directory = tempDirectory()
         let origin = try server(scenario)
-        _ = await loader(directory).load(credentials: Credentials(origin: origin, token: token), now: scenario.nowDate)
+        _ = await loader(directory).load(tokens: .test(.test(origin, accessToken: token)), now: scenario.nowDate)
         let store = ForecastWidgetCacheStore(directory: directory)
         let offline = StubURLProtocol.register { _ in StubResponse(failure: .notConnectedToInternet) }
         let failing = StubURLProtocol.register { _ in StubResponse(status: 503, body: Data("Service Unavailable".utf8)) }
@@ -73,7 +73,7 @@ struct ForecastWidgetLoaderTests {
             store.write(ForecastWidgetCache(origin: other, fetchedAt: cache.fetchedAt, settings: cache.settings, model: cache.model))
             // Act
             let later = scenario.nowDate.addingTimeInterval(45 * 60)
-            let state = await loader(directory).load(credentials: Credentials(origin: other, token: token), now: later)
+            let state = await loader(directory).load(tokens: .test(.test(other, accessToken: token)), now: later)
             // Assert
             guard case .forecast(let shown, let stale) = state else {
                 Issue.record("expected the cached forecast, got \(state)")
@@ -90,8 +90,8 @@ struct ForecastWidgetLoaderTests {
         let offline = StubURLProtocol.register { _ in StubResponse(failure: .notConnectedToInternet) }
         let portal = StubURLProtocol.register { _ in StubResponse(status: 200, body: Data("<html>Sign in to Wi-Fi</html>".utf8)) }
         // Act
-        let none = await loader(directory).load(credentials: Credentials(origin: offline, token: token), now: .now)
-        let captive = await loader(directory).load(credentials: Credentials(origin: portal, token: token), now: .now)
+        let none = await loader(directory).load(tokens: .test(.test(offline, accessToken: token)), now: .now)
+        let captive = await loader(directory).load(tokens: .test(.test(portal, accessToken: token)), now: .now)
         // Assert
         guard case .unreachable(let origin, _) = none else {
             Issue.record("expected unreachable, got \(none)")
@@ -115,18 +115,18 @@ struct ForecastWidgetLoaderTests {
         let scenario = try scenario()
         let directory = tempDirectory()
         let origin = try server(scenario)
-        _ = await loader(directory).load(credentials: Credentials(origin: origin, token: token), now: scenario.nowDate)
+        _ = await loader(directory).load(tokens: .test(.test(origin, accessToken: token)), now: scenario.nowDate)
         let other = StubURLProtocol.register { _ in StubResponse(failure: .cannotConnectToHost) }
-        let state = await loader(directory).load(credentials: Credentials(origin: other, token: token), now: scenario.nowDate)
+        let state = await loader(directory).load(tokens: .test(.test(other, accessToken: token)), now: scenario.nowDate)
         #expect(state.message.hasPrefix("Can't reach \(other.host()!)"))
     }
 
-    @Test func aRejectedTokenIgnoresTheCache() async throws {
+    @Test func beingSignedOutIgnoresTheCacheAndAsksToSignIn() async throws {
         // Arrange
         let scenario = try scenario()
         let directory = tempDirectory()
         let origin = try server(scenario)
-        _ = await loader(directory).load(credentials: Credentials(origin: origin, token: token), now: scenario.nowDate)
+        _ = await loader(directory).load(tokens: .test(.test(origin, accessToken: token)), now: scenario.nowDate)
         let store = ForecastWidgetCacheStore(directory: directory)
         let cache = try #require(store.read(origin: origin))
         let rejecting = StubURLProtocol.register { _ in
@@ -134,14 +134,15 @@ struct ForecastWidgetLoaderTests {
         }
         store.write(ForecastWidgetCache(origin: rejecting, fetchedAt: cache.fetchedAt, settings: cache.settings, model: cache.model))
         // Act
-        let state = await loader(directory).load(credentials: Credentials(origin: rejecting, token: "pb_revoked"), now: .now)
+        let state = await loader(directory).load(tokens: .test(.test(rejecting, accessToken: "revoked")), now: .now)
         // Assert
-        #expect(state == .unauthorized)
-        #expect(state.message.hasPrefix("Token rejected"))
+        // The token was rejected and there is no refresh token: the credentials are gone.
+        #expect(state == .signedOut)
+        #expect(state.message == "Sign in to Prana")
     }
 
     @Test func withoutCredentialsAsksToSignInAndMakesNoRequests() async throws {
-        let state = await loader(tempDirectory()).load(credentials: nil, now: .now)
+        let state = await loader(tempDirectory()).load(tokens: .test(nil), now: .now)
         #expect(state == .signedOut)
         #expect(state.message == "Sign in to Prana")
     }

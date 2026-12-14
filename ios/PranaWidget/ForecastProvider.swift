@@ -40,7 +40,7 @@ struct ForecastProvider: TimelineProvider {
             return ForecastEntry(date: now, state: .signedOut)
         }
         let loader = ForecastWidgetLoader(cacheStore: .shared())
-        return ForecastEntry(date: now, state: await loader.load(credentials: KeychainCredentialStore().load(), now: now))
+        return ForecastEntry(date: now, state: await loader.load(tokens: .shared, now: now))
     }
 }
 

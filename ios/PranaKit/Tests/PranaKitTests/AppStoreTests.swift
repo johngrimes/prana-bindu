@@ -61,7 +61,7 @@ struct AppStoreTests {
     func makeStore(signedIn: Bool = true) -> (AppStore, URL) {
         let server = self.server
         let origin = StubURLProtocol.register { server.handle($0) }
-        if signedIn { try? credentials.save(Credentials(origin: origin, token: "pb_test")) }
+        if signedIn { try? credentials.save(Credentials.test(origin)) }
         let store = AppStore(credentialStore: credentials, session: StubURLProtocol.session())
         return (store, origin)
     }
@@ -70,25 +70,36 @@ struct AppStoreTests {
         store.state.contents[.inbox]?.groups.flatMap { $0.rows.map(\.id) } ?? []
     }
 
-    @Test func signInValidatesTheTokenWithSettingsAndSavesIt() async throws {
+    @Test func signInChecksTheTokenWithTheSessionAndSettingsAndSavesIt() async throws {
         // Arrange
         let (store, origin) = makeStore(signedIn: false)
+        server.overrides.withLock { $0["GET /api/v1/auth/session"] = .json(#"{"authenticated":true,"via":"bearer"}"#) }
         #expect(!store.isSignedIn)
         // Act
-        try await store.signIn(origin: origin, token: "pb_test")
+        try await store.signIn(.test(origin))
         // Assert
         #expect(store.isSignedIn)
-        #expect(credentials.load() == Credentials(origin: origin, token: "pb_test"))
+        #expect(credentials.load() == .test(origin))
+        #expect(server.count("GET /api/v1/auth/session") == 1)
         #expect(server.count("GET /api/v1/settings") >= 1)
         #expect(store.state.settings != nil)
     }
 
     @Test func signInWithARejectedTokenSavesNothing() async {
         let (store, origin) = makeStore(signedIn: false)
-        server.overrides.withLock { $0["GET /api/v1/settings"] = .json(#"{"error":{"code":"invalid_token","message":"The bearer token is invalid or revoked"}}"#, status: 401) }
-        await #expect(throws: APIError.self) { try await store.signIn(origin: origin, token: "pb_bad") }
+        server.overrides.withLock { $0["GET /api/v1/auth/session"] = .json(#"{"error":{"code":"invalid_token","message":"The access token has expired"}}"#, status: 401) }
+        await #expect(throws: SignInError.rejected("The access token has expired")) { try await store.signIn(.test(origin)) }
         #expect(!store.isSignedIn)
         #expect(credentials.load() == nil)
+    }
+
+    @Test func signInForAnAccountTheServerDoesNotAllowSavesNothing() async {
+        let (store, origin) = makeStore(signedIn: false)
+        server.overrides.withLock { $0["GET /api/v1/auth/session"] = .json(#"{"error":{"code":"forbidden","message":"Not allowed"}}"#, status: 403) }
+        await #expect(throws: SignInError.forbidden) { try await store.signIn(.test(origin)) }
+        #expect(!store.isSignedIn)
+        #expect(credentials.load() == nil)
+        #expect(SignInError.forbidden.message == "This account isn't allowed to use this server.")
     }
 
     @Test func loadsInboxContents() async {
@@ -166,14 +177,14 @@ struct AppStoreTests {
         #expect(store.toasts.isEmpty)
     }
 
-    @Test func unauthorisedSignsOutWithTokenRejected() async throws {
+    @Test func unauthorisedWithoutARefreshTokenSignsOut() async throws {
         let (store, _) = makeStore()
         await store.load(.inbox)
         let id = try #require(inboxTaskIds(store).first)
         server.overrides.withLock { $0["PATCH /api/v1/tasks/\(id)"] = .json(#"{"error":{"code":"invalid_token","message":"The bearer token is invalid or revoked"}}"#, status: 401) }
         store.patchTask(id, TaskPatch(flagged: true))
         await until { !store.isSignedIn }
-        #expect(store.signInMessage == "Token rejected")
+        #expect(store.signInMessage == "Signed out: sign in again")
         #expect(credentials.load() == nil)
         #expect(store.state.contents.isEmpty)
     }

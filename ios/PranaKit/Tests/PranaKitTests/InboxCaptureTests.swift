@@ -8,7 +8,7 @@ import Testing
 /// "Add to inbox" (spec §15) and the share extension: the text becomes the name of a new inbox item verbatim, and the
 /// feedback reads exactly as the Siri Shortcut's.
 struct InboxCaptureTests {
-    private let token = "pb_siri"
+    private let token = "siri-access"
 
     private func created(_ name: String) -> String {
         String(decoding: try! APIClient.encoder.encode(TaskItem(id: "newitem0001", name: name)), as: UTF8.self)
@@ -18,7 +18,7 @@ struct InboxCaptureTests {
         // Arrange
         let text = "buy milk tomorrow #errands !"
         let origin = StubURLProtocol.register { _ in .json(created(text), status: 201) }
-        let capture = InboxCapture(credentials: Credentials(origin: origin, token: token), session: StubURLProtocol.session())
+        let capture = InboxCapture(tokens: .test(.test(origin, accessToken: token)), session: StubURLProtocol.session())
         // Act
         let outcome = await capture.add(text)
         // Assert
@@ -36,31 +36,32 @@ struct InboxCaptureTests {
         let origin = StubURLProtocol.register { _ in
             .json(#"{"error":{"code":"unauthorized","message":"The bearer token is invalid or revoked"}}"#, status: 401)
         }
-        let capture = InboxCapture(credentials: Credentials(origin: origin, token: token), session: StubURLProtocol.session())
+        let capture = InboxCapture(tokens: .test(.test(origin, accessToken: token)), session: StubURLProtocol.session())
         // Act
         let outcome = await capture.add("Milk")
         // Assert
-        #expect(outcome == .failed(reason: "The bearer token is invalid or revoked"))
-        #expect(outcome.dialog(for: "Milk") == #"Couldn't add "Milk": The bearer token is invalid or revoked"#)
+        // Without a refresh token the 401 can't be retried: signed out.
+        #expect(outcome == .failed(reason: "Signed out: sign in again"))
+        #expect(outcome.dialog(for: "Milk") == #"Couldn't add "Milk": Signed out: sign in again"#)
     }
 
     @Test func aResponseWithoutAnErrorMessageLeavesTheReasonEmpty() async throws {
         // A proxy's error page.
         let origin = StubURLProtocol.register { _ in StubResponse(status: 502, body: Data("<html>Bad Gateway</html>".utf8)) }
-        let capture = InboxCapture(credentials: Credentials(origin: origin, token: token), session: StubURLProtocol.session())
+        let capture = InboxCapture(tokens: .test(.test(origin, accessToken: token)), session: StubURLProtocol.session())
         let outcome = await capture.add("Milk")
         #expect(outcome.dialog(for: "Milk") == #"Couldn't add "Milk": "#)
     }
 
     @Test func withoutCredentialsAsksToSignInWithoutARequest() async {
-        let outcome = await InboxCapture(credentials: nil).add("Milk")
+        let outcome = await InboxCapture(tokens: .test(nil)).add("Milk")
         #expect(outcome == .signedOut)
         #expect(outcome.dialog(for: "Milk") == InboxCapture.signedOutMessage)
     }
 
     @Test func anEmptyAnswerStopsWithoutARequest() async {
         let origin = StubURLProtocol.register { _ in .json(created(""), status: 201) }
-        let capture = InboxCapture(credentials: Credentials(origin: origin, token: token), session: StubURLProtocol.session())
+        let capture = InboxCapture(tokens: .test(.test(origin, accessToken: token)), session: StubURLProtocol.session())
         #expect(await capture.add("  \n") == .empty)
         #expect(StubURLProtocol.requests(for: origin).isEmpty)
     }
@@ -72,7 +73,7 @@ struct InboxCaptureTests {
                 ? .json(#"{"id":"att1","taskId":"newitem0001","name":"photo.jpg","contentType":"image/jpeg","size":3,"sha256":"x","added":"2026-10-31T04:20:00.000Z"}"#, status: 201)
                 : .json(created("Article"), status: 201)
         }
-        let capture = InboxCapture(credentials: Credentials(origin: origin, token: token), session: StubURLProtocol.session())
+        let capture = InboxCapture(tokens: .test(.test(origin, accessToken: token)), session: StubURLProtocol.session())
         let file = UploadFile(name: "photo.jpg", contentType: "image/jpeg", data: Data([1, 2, 3]))
         // Act
         let outcome = await capture.add(CaptureDraft(name: "Article", note: "https://example.com/a"), files: [file])
@@ -90,7 +91,7 @@ struct InboxCaptureTests {
                 ? .json(#"{"error":{"code":"too_large","message":"The file is larger than 100 MB."}}"#, status: 413)
                 : .json(created("Big"), status: 201)
         }
-        let capture = InboxCapture(credentials: Credentials(origin: origin, token: token), session: StubURLProtocol.session())
+        let capture = InboxCapture(tokens: .test(.test(origin, accessToken: token)), session: StubURLProtocol.session())
         let outcome = await capture.add(
             CaptureDraft(name: "Big", note: ""), files: [UploadFile(name: "big.mov", contentType: "video/quicktime", data: Data([0]))])
         #expect(outcome == .attachmentsFailed(id: "newitem0001", file: "big.mov", reason: "The file is larger than 100 MB."))

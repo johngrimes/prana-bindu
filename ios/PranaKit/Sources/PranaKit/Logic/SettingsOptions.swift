@@ -49,32 +49,4 @@ public enum SettingsOptions {
         let time = DateDisplay.parseHHMM(text)
         return Calendar.current.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: Date()) ?? Date()
     }
-
-    /// "Created … · last used …" (or "never used") under a passkey.
-    public static func subtitle(of passkey: Passkey, settings: Settings) -> String {
-        "Created \(DateDisplay.formatDateTime(passkey.createdAt, settings: settings)) · \(lastUsed(passkey.lastUsedAt, settings))"
-    }
-
-    /// "<prefix>… · created … · last used …" (or "never used") under an API token.
-    public static func subtitle(of token: ApiToken, settings: Settings) -> String {
-        "\(token.prefix)… · created \(DateDisplay.formatDateTime(token.createdAt, settings: settings)) · \(lastUsed(token.lastUsedAt, settings))"
-    }
-
-    /// The warning shown before deleting the last passkey.
-    public static func lastPasskeyWarning(name: String) -> String {
-        "After deleting “\(name)” no passkey can sign in. You will need a new enrollment link from the CLI (prana-bindu passkey enroll) to sign in again."
-    }
-
-    /// The web settings page, where a passkey can be added (registration needs a browser session).
-    public static func passkeySetupURL(origin: URL) -> URL {
-        var components = URLComponents(url: origin, resolvingAgainstBaseURL: false) ?? URLComponents()
-        components.path = "/settings"
-        components.query = nil
-        return components.url ?? origin.appending(path: "settings")
-    }
-
-    private static func lastUsed(_ value: String?, _ settings: Settings) -> String {
-        guard let value else { return "never used" }
-        return "last used \(DateDisplay.formatDateTime(value, settings: settings))"
-    }
 }

@@ -251,124 +251,24 @@ export const mailDropMessages = sqliteTable(
 // Auth tables (never touched by import or undo)
 // ---------------------------------------------------------------------------
 
-export const passkeys = sqliteTable("passkeys", {
-  /** base64url credential id */
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  publicKey: text("public_key").notNull(), // base64url
-  counter: integer("counter").notNull().default(0),
-  transportsJson: text("transports_json").notNull().default("[]"),
-  deviceType: text("device_type"),
-  backedUp: bool("backed_up").notNull().default(false),
-  createdAt: text("created_at").notNull(),
-  lastUsedAt: text("last_used_at"),
-});
-
-export const webauthnChallenges = sqliteTable("webauthn_challenges", {
-  challenge: text("challenge").primaryKey(),
-  kind: text("kind", { enum: ["registration", "authentication"] }).notNull(),
-  expiresAt: text("expires_at").notNull(),
-});
-
-export const enrollmentTokens = sqliteTable("enrollment_tokens", {
-  tokenHash: text("token_hash").primaryKey(),
-  createdAt: text("created_at").notNull(),
-  expiresAt: text("expires_at").notNull(),
-  usedAt: text("used_at"),
-});
-
+/** Browser sessions created after an OIDC sign-in; `subject` is the IdP `sub`, re-checked against the allowlist. */
 export const sessions = sqliteTable("sessions", {
   idHash: text("id_hash").primaryKey(),
+  subject: text("subject").notNull(),
   createdAt: text("created_at").notNull(),
   expiresAt: text("expires_at").notNull(),
   lastSeenAt: text("last_seen_at").notNull(),
 });
 
-export const apiTokens = sqliteTable("api_tokens", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  tokenHash: text("token_hash").notNull().unique(),
-  /** First characters of the plaintext token (e.g. "pb_ab12cd") for display. */
-  prefix: text("prefix").notNull(),
-  createdAt: text("created_at").notNull(),
-  lastUsedAt: text("last_used_at"),
-  revokedAt: text("revoked_at"),
-});
-
-// ---------------------------------------------------------------------------
-// OAuth 2.1 authorization server for remote MCP clients (never touched by import or undo)
-// ---------------------------------------------------------------------------
-// Codes and tokens are stored only as SHA-256 hex. Every code and token belongs to a grant (one approved
-// consent); the service deletes them with their grant (foreign keys are not enforced).
-
-/** Dynamically registered public clients (RFC 7591). */
-export const oauthClients = sqliteTable("oauth_clients", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  /** JSON array of exact redirect URIs. */
-  redirectUrisJson: text("redirect_uris_json").notNull(),
-  createdAt: text("created_at").notNull(),
-  /** Set on every grant; decides when a client without grants is swept. */
-  lastGrantedAt: text("last_granted_at"),
-});
-
-/** Pending consent: created by `/oauth/authorize`, consumed by approve or deny. */
-export const oauthAuthorizationRequests = sqliteTable("oauth_authorization_requests", {
-  id: text("id").primaryKey(),
-  clientId: text("client_id").notNull(),
-  redirectUri: text("redirect_uri").notNull(),
-  state: text("state"),
-  codeChallenge: text("code_challenge").notNull(),
-  createdAt: text("created_at").notNull(),
+/** Pending OIDC sign-ins: created when the browser is sent to the IdP, consumed by the callback. */
+export const oidcLogins = sqliteTable("oidc_logins", {
+  stateHash: text("state_hash").primaryKey(),
+  nonce: text("nonce").notNull(),
+  codeVerifier: text("code_verifier").notNull(),
+  /** Same-origin path the browser returns to after signing in. */
+  returnTo: text("return_to").notNull(),
   expiresAt: text("expires_at").notNull(),
 });
-
-export const oauthGrants = sqliteTable(
-  "oauth_grants",
-  {
-    id: text("id").primaryKey(),
-    clientId: text("client_id").notNull(),
-    createdAt: text("created_at").notNull(),
-    lastUsedAt: text("last_used_at"),
-  },
-  (t) => [index("oauth_grants_client").on(t.clientId)],
-);
-
-/** Single-use codes; `usedAt` is kept until expiry so a replay revokes the grant. */
-export const oauthCodes = sqliteTable(
-  "oauth_codes",
-  {
-    codeHash: text("code_hash").primaryKey(),
-    grantId: text("grant_id").notNull(),
-    redirectUri: text("redirect_uri").notNull(),
-    codeChallenge: text("code_challenge").notNull(),
-    expiresAt: text("expires_at").notNull(),
-    usedAt: text("used_at"),
-  },
-  (t) => [index("oauth_codes_grant").on(t.grantId)],
-);
-
-export const oauthAccessTokens = sqliteTable(
-  "oauth_access_tokens",
-  {
-    tokenHash: text("token_hash").primaryKey(),
-    grantId: text("grant_id").notNull(),
-    expiresAt: text("expires_at").notNull(),
-  },
-  (t) => [index("oauth_access_tokens_grant").on(t.grantId)],
-);
-
-/** Rotated on use: a used token presented again revokes the whole grant. */
-export const oauthRefreshTokens = sqliteTable(
-  "oauth_refresh_tokens",
-  {
-    tokenHash: text("token_hash").primaryKey(),
-    grantId: text("grant_id").notNull(),
-    expiresAt: text("expires_at").notNull(),
-    usedAt: text("used_at"),
-  },
-  (t) => [index("oauth_refresh_tokens_grant").on(t.grantId)],
-);
 
 /** Domain tables in dependency-free order; used by importer (replace-all) and undo triggers. */
 export const DOMAIN_TABLES = [

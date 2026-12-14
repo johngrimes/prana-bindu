@@ -3,9 +3,9 @@
 import XCTest
 
 /// Settings against a real server: changing the date format reaches the server and re-formats the dates the app
-/// shows (here the "created …" date of an API token).
+/// shows (here the time of the last import; the CI server imports the synthetic fixture before the tests).
 final class SettingsUITests: ServerTestCase {
-    /// Choosing yyyy-MM-dd shows token dates as `2026-11-04` and saves the setting; the original format is restored.
+    /// Choosing yyyy-MM-dd shows dates as `2026-11-04` and saves the setting; the original format is restored.
     @MainActor
     func testChangingTheDateFormatReformatsDatesAndReachesTheServer() async throws {
         let original = try await server.settings()["dateFormat"] as? String ?? "MM/dd/yyyy"
@@ -13,10 +13,11 @@ final class SettingsUITests: ServerTestCase {
 
         let picker = element(app, "settings.dateFormat")
         XCTAssertTrue(picker.waitForExistence(timeout: 15))
-        let subtitle = app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH 'token.subtitle.'")).firstMatch
+        let subtitle = element(app, "import.time")
         scrollUntilHittable(app, subtitle)
         XCTAssertTrue(subtitle.waitForExistence(timeout: 15))
-        let iso = NSPredicate(format: "label MATCHES %@", ".*created [A-Z][a-z]{2} \\d{4}-\\d{2}-\\d{2} .*")
+        let pattern = ".*[A-Z][a-z]{2} \\d{4}-\\d{2}-\\d{2} .*"
+        let iso = NSPredicate(format: "label MATCHES %@ OR value MATCHES %@", pattern, pattern)
 
         choose(app, picker: picker, option: "yyyy-MM-dd")
         scrollUntilHittable(app, subtitle)

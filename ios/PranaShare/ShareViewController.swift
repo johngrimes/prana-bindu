@@ -90,7 +90,7 @@ final class ShareModel {
     /// Creates the item, then uploads the files; returns whether the sheet can close.
     func post() async -> Bool {
         phase = .posting
-        let outcome = await InboxCapture(credentials: credentials).add(CaptureDraft(name: name, note: note), files: files)
+        let outcome = await InboxCapture(tokens: .shared).add(CaptureDraft(name: name, note: note), files: files)
         switch outcome {
         case .added:
             return true

@@ -42,31 +42,4 @@ struct SettingsOptionsTests {
         #expect(parts.hour == 17 && parts.minute == 30)
         #expect(SettingsOptions.hhmm(from: date) == "17:30")
     }
-
-    @Test func passkeySubtitleShowsCreatedAndLastUse() throws {
-        let used = try decode(Passkey.self, #"{"id":"k","name":"Mac","createdAt":"2026-01-02T03:04:00.000Z","lastUsedAt":"2026-02-03T04:05:00.000Z","deviceType":null,"backedUp":true}"#)
-        let unused = try decode(Passkey.self, #"{"id":"k","name":"Mac","createdAt":"2026-01-02T03:04:00.000Z","lastUsedAt":null,"backedUp":false}"#)
-        #expect(SettingsOptions.subtitle(of: used, settings: testSettings) == "Created Fri 02/01/2026 3:04 AM · last used Tue 03/02/2026 4:05 AM")
-        #expect(SettingsOptions.subtitle(of: unused, settings: testSettings) == "Created Fri 02/01/2026 3:04 AM · never used")
-    }
-
-    @Test func tokenSubtitleShowsPrefixCreatedAndLastUse() throws {
-        let token = try decode(ApiToken.self, #"{"id":"t","name":"CLI","prefix":"pb_AbC1","createdAt":"2026-01-02T03:04:00.000Z","lastUsedAt":null}"#)
-        #expect(SettingsOptions.subtitle(of: token, settings: testSettings) == "pb_AbC1… · created Fri 02/01/2026 3:04 AM · never used")
-    }
-
-    @Test func lastPasskeyWarningNamesThePasskeyAndTheEnrolCommand() {
-        #expect(
-            SettingsOptions.lastPasskeyWarning(name: "Mac")
-                == "After deleting “Mac” no passkey can sign in. You will need a new enrollment link from the CLI (prana-bindu passkey enroll) to sign in again.")
-    }
-
-    @Test func passkeySetupPageIsTheOriginsSettings() {
-        #expect(SettingsOptions.passkeySetupURL(origin: URL(string: "https://tasks.example.com")!).absoluteString == "https://tasks.example.com/settings")
-        #expect(SettingsOptions.passkeySetupURL(origin: URL(string: "http://localhost:4005/")!).absoluteString == "http://localhost:4005/settings")
-    }
-
-    private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
-        try APIClient.decoder.decode(type, from: Data(json.utf8))
-    }
 }

@@ -1,45 +1,20 @@
-import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { test as base, expect, type APIRequestContext, type Page } from "@playwright/test";
 
-/** Prints a one-time enrollment link with the CLI against the e2e server's data dir. */
-export function enrollmentUrl(): string {
-  const out = execFileSync("node", ["dist/server/cli/main.js", "passkey", "enroll"], {
-    env: {
-      ...process.env,
-      PRANA_DATA_DIR: process.env.PRANA_E2E_DATA_DIR,
-      PRANA_ORIGIN: process.env.PRANA_E2E_ORIGIN,
-    },
-    encoding: "utf8",
-  });
-  const match = /(https?:\/\/\S+\/enroll#\S+)/.exec(out);
-  if (!match?.[1]) throw new Error(`No enrollment URL in CLI output: ${out}`);
-  return match[1];
+/** The fake OIDC provider started by playwright.config.ts. */
+export const ISSUER = process.env.PRANA_E2E_ISSUER!;
+
+/** Calls one of the fake IdP's `/test/*` control endpoints (form-encoded). */
+export async function idpControl(request: APIRequestContext, path: string, form: Record<string, string>): Promise<unknown> {
+  const res = await request.post(`${ISSUER}/test/${path}`, { form });
+  if (!res.ok()) throw new Error(`fake IdP ${path} → ${res.status()} ${await res.text()}`);
+  return res.json();
 }
 
-/** Adds a CDP WebAuthn virtual authenticator (resident keys, auto user verification) to the page. */
-export async function addVirtualAuthenticator(page: Page): Promise<string> {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("WebAuthn.enable");
-  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
-    options: {
-      protocol: "ctap2",
-      transport: "internal",
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
-  return authenticatorId;
-}
-
-/** Enrolls a passkey through the UI using a fresh CLI link; the app is signed in afterwards. */
-export async function enroll(page: Page, name = "E2E passkey"): Promise<void> {
-  await page.goto(enrollmentUrl());
-  await page.getByLabel("Passkey name").fill(name);
-  await page.getByRole("button", { name: "Create passkey" }).click();
-  await expect(page).not.toHaveURL(/\/(enroll|login)/);
+/** Opening any page signs in through the fake IdP (it needs no login form) and lands on that page. */
+export async function signIn(page: Page): Promise<void> {
+  await page.goto("/inbox");
+  await expect(page.getByRole("heading", { level: 1, name: "Inbox" })).toBeVisible();
 }
 
 const HEADERS = { "X-Requested-With": "prana-bindu" };
@@ -73,8 +48,7 @@ export const uniq = (label: string) => `${label} ${Date.now().toString(36)}${Mat
 
 export const test = base.extend<{ api: Api; signedIn: Page }>({
   signedIn: async ({ page }, use) => {
-    await addVirtualAuthenticator(page);
-    await enroll(page);
+    await signIn(page);
     // Keep the user time zone aligned with the browser so the time-zone banner stays out of the way.
     await apiFor(page.request).patch("/settings", { timeZone: "Australia/Brisbane" });
     await use(page);

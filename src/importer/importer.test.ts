@@ -468,8 +468,8 @@ describe("replace-all", () => {
       insert into change_groups (label, created_at) values ('edit', '${now}');
       insert into change_rows (group_id, table_name, row_key_json) values (1, 'tasks', '{}');
       insert into journal_state values (1);
-      insert into sessions values ('h', '${now}', '${now}', '${now}');
-      insert into api_tokens (id, name, token_hash, prefix, created_at) values ('t', 'cli', 'hash', 'pb_x', '${now}');
+      insert into sessions values ('h', 'user-1', '${now}', '${now}', '${now}');
+      insert into oidc_logins values ('s', 'n', 'v', '/', '${now}');
     `);
     await run({ zip: fixture, name: "fixture.zip" });
 
@@ -478,7 +478,7 @@ describe("replace-all", () => {
     expect(count("perspectives where id = 'oldPersp001'")).toBe(0);
     expect(count("settings where key = 'theme'")).toBe(0);
     expect(count("change_groups") + count("change_rows") + count("journal_state")).toBe(0);
-    expect(count("sessions") + count("api_tokens")).toBe(2);
+    expect(count("sessions") + count("oidc_logins")).toBe(2);
     expect(storeHas(oldSha)).toBe(false);
     expect(one("select view_options_json v, favorite from perspectives where id = 'inbox'")).toEqual({
       v: '{"filter":"all"}',

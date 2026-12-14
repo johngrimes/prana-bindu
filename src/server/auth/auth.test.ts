@@ -1,282 +1,187 @@
-import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
+import { createHash } from "node:crypto";
 import { OpenAPIHono } from "@hono/zod-openapi";
-import { isoCBOR } from "@simplewebauthn/server/helpers";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { startFakeIdp, type FakeIdp } from "../../../test/fake-idp.js";
+import type { OidcConfig } from "../../config.js";
 import { openDatabase, type DbHandle } from "../../db/connection.js";
-import { apiTokens, sessions } from "../../db/schema.js";
+import { oidcLogins, sessions } from "../../db/schema.js";
 import { handleError } from "../errors.js";
 import { requireAuth, requireBearer, type AuthEnv } from "./middleware.js";
 import { createAuthRoutes } from "./routes.js";
 import { AuthService } from "./service.js";
-import { OAuthService } from "../oauth/service.js";
 
 const ORIGIN = "https://tasks.example.com";
-const RP_ID = "tasks.example.com";
 const DAY = 24 * 60 * 60 * 1000;
-type CBORType = Parameters<typeof isoCBOR.encode>[0];
-const b64u = (b: Uint8Array | Buffer | string) => Buffer.from(b).toString("base64url");
-
-/** A software ES256 platform authenticator producing real attestation/assertion responses. */
-class SoftAuthenticator {
-  readonly credentialId = randomBytes(16);
-  private readonly privateKey: KeyObject;
-  private readonly cosePublicKey: Uint8Array;
-  private signCount = 0;
-
-  constructor() {
-    const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
-    this.privateKey = privateKey;
-    const jwk = publicKey.export({ format: "jwk" });
-    this.cosePublicKey = isoCBOR.encode(
-      new Map<number, CBORType>([
-        [1, 2],
-        [3, -7],
-        [-1, 1],
-        [-2, Buffer.from(jwk.x!, "base64url")],
-        [-3, Buffer.from(jwk.y!, "base64url")],
-      ]),
-    );
-  }
-
-  private authData(rpId: string, attested: boolean): Buffer {
-    const flags = 0x01 | 0x04 | (attested ? 0x40 : 0); // UP | UV | AT
-    const counter = Buffer.alloc(4);
-    counter.writeUInt32BE(this.signCount);
-    const parts = [createHash("sha256").update(rpId).digest(), Buffer.from([flags]), counter];
-    if (attested) {
-      const len = Buffer.alloc(2);
-      len.writeUInt16BE(this.credentialId.length);
-      parts.push(Buffer.alloc(16), len, this.credentialId, Buffer.from(this.cosePublicKey));
-    }
-    return Buffer.concat(parts);
-  }
-
-  register(challenge: string, { origin = ORIGIN, rpId = RP_ID } = {}) {
-    const clientDataJSON = JSON.stringify({ type: "webauthn.create", challenge, origin, crossOrigin: false });
-    const attestationObject = isoCBOR.encode(
-      new Map<string, CBORType>([
-        ["fmt", "none"],
-        ["attStmt", new Map()],
-        ["authData", this.authData(rpId, true)],
-      ]),
-    );
-    return {
-      id: b64u(this.credentialId),
-      rawId: b64u(this.credentialId),
-      type: "public-key",
-      response: { clientDataJSON: b64u(clientDataJSON), attestationObject: b64u(attestationObject), transports: ["internal"] },
-      clientExtensionResults: {},
-    };
-  }
-
-  assert(challenge: string, { origin = ORIGIN, rpId = RP_ID } = {}) {
-    this.signCount += 1;
-    const clientDataJSON = Buffer.from(JSON.stringify({ type: "webauthn.get", challenge, origin, crossOrigin: false }));
-    const authenticatorData = this.authData(rpId, false);
-    const signature = sign("sha256", Buffer.concat([authenticatorData, createHash("sha256").update(clientDataJSON).digest()]), this.privateKey);
-    return {
-      id: b64u(this.credentialId),
-      rawId: b64u(this.credentialId),
-      type: "public-key",
-      response: { clientDataJSON: b64u(clientDataJSON), authenticatorData: b64u(authenticatorData), signature: b64u(signature) },
-      clientExtensionResults: {},
-    };
-  }
-}
-
 const CSRF = { "X-Requested-With": "prana-bindu" };
 
+const cookie = (res: Response, name: string): string | undefined =>
+  new RegExp(`${name}=([^;]*)`).exec(res.headers.get("set-cookie") ?? "")?.[1];
+const withSession = (id: string, headers: Record<string, string> = {}) => ({ Cookie: `pb_session=${id}`, ...headers });
+const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
+
 describe("auth", () => {
+  let idp: FakeIdp;
+  let other: FakeIdp;
   let handle: DbHandle;
   let now: Date;
+  let oidc: OidcConfig;
   let auth: AuthService;
   let app: OpenAPIHono<AuthEnv>;
 
+  beforeAll(async () => {
+    idp = await startFakeIdp();
+    other = await startFakeIdp();
+  });
+  afterAll(async () => {
+    await idp.close();
+    await other.close();
+  });
+
   beforeEach(() => {
     handle = openDatabase(":memory:");
-    now = new Date("2026-10-31T00:00:00.000Z");
-    auth = new AuthService(handle.db, { origin: ORIGIN, rpId: RP_ID, rpName: "prana-bindu" }, () => now);
+    now = new Date();
+    idp.setSubject("user-1");
+    oidc = { issuer: idp.issuer, clientId: "prana-web", clientSecret: "prana-web-secret", publicClientId: "prana-native", allowedSubjects: ["user-1"] };
+    auth = new AuthService(handle.db, { origin: ORIGIN, oidc }, () => now);
     app = new OpenAPIHono<AuthEnv>();
     app.onError(handleError);
     app.route("/api/v1/auth", createAuthRoutes({ auth }));
     app.use("/api/v1/things", requireAuth(auth));
-    app.get("/api/v1/things", (c) => c.json({ via: c.var.auth.kind }));
-    app.post("/api/v1/things", (c) => c.json({ via: c.var.auth.kind }, 201));
-    app.use("/mcp", requireBearer(auth, new OAuthService(handle.db, ORIGIN, () => now)));
-    app.post("/mcp", (c) => c.json({ ok: true }));
+    app.get("/api/v1/things", (c) => c.json(c.var.auth));
+    app.post("/api/v1/things", (c) => c.json(c.var.auth, 201));
+    app.use("/mcp", requireBearer(auth));
+    app.post("/mcp", (c) => c.json(c.var.auth));
   });
 
-  const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
-    app.request(path, { method: "POST", headers: { "Content-Type": "application/json", ...CSRF, ...headers }, body: JSON.stringify(body) });
-  const sessionCookie = (res: Response): string | undefined => /pb_session=([^;]*)/.exec(res.headers.get("set-cookie") ?? "")?.[1];
-  const withSession = (id: string, headers: Record<string, string> = {}) => ({ Cookie: `pb_session=${id}`, ...headers });
-
-  async function enroll(device: SoftAuthenticator, token = auth.createEnrollmentToken()) {
-    const options = await (await post("/api/v1/auth/enroll/options", { token })).json();
-    return post("/api/v1/auth/enroll/verify", { token, name: "Phone", response: device.register(options.challenge) });
+  /** Starts sign-in and lets the fake IdP answer; returns the callback URL (path + query) and the `pb_login` cookie. */
+  async function authorize(returnTo = "/inbox"): Promise<{ callback: string; loginCookie: string }> {
+    const start = await app.request(`/api/v1/auth/login?returnTo=${encodeURIComponent(returnTo)}`);
+    expect(start.status).toBe(302);
+    const loginCookie = cookie(start, "pb_login")!;
+    const atIdp = await fetch(start.headers.get("location")!, { redirect: "manual" });
+    const back = new URL(atIdp.headers.get("location")!);
+    expect(`${back.origin}${back.pathname}`).toBe(`${ORIGIN}/api/v1/auth/callback`);
+    return { callback: `${back.pathname}${back.search}`, loginCookie };
   }
 
-  async function login(device: SoftAuthenticator): Promise<string> {
-    const { challenge } = await (await post("/api/v1/auth/login/options", {})).json();
-    const res = await post("/api/v1/auth/login/verify", device.assert(challenge));
-    expect(res.status).toBe(200);
-    return sessionCookie(res)!;
+  const callback = (path: string, loginCookie?: string) =>
+    app.request(path, { headers: loginCookie === undefined ? {} : { Cookie: `pb_login=${loginCookie}` } });
+
+  async function signIn(): Promise<string> {
+    const { callback: path, loginCookie } = await authorize();
+    const res = await callback(path, loginCookie);
+    expect(res.headers.get("location")).toBe("/inbox");
+    return cookie(res, "pb_session")!;
   }
 
-  describe("enrollment", () => {
-    it("registers a passkey with a CLI token, signs in, and offers discoverable/UV-preferred options", async () => {
-      const token = auth.createEnrollmentToken();
-      const optRes = await post("/api/v1/auth/enroll/options", { token });
-      expect(optRes.status).toBe(200);
-      const options = await optRes.json();
-      expect(options.rp).toEqual({ id: RP_ID, name: "prana-bindu" });
-      expect(options.authenticatorSelection).toMatchObject({ residentKey: "required", userVerification: "preferred" });
-
-      const device = new SoftAuthenticator();
-      const res = await post("/api/v1/auth/enroll/verify", { token, name: "Phone", response: device.register(options.challenge) });
-      expect(res.status).toBe(201);
-      expect(await res.json()).toMatchObject({ id: b64u(device.credentialId), name: "Phone", lastUsedAt: null });
-      const cookie = res.headers.get("set-cookie")!;
-      expect(cookie).toMatch(/HttpOnly/);
-      expect(cookie).toMatch(/Secure/);
-      expect(cookie).toMatch(/SameSite=Lax/);
-      expect(cookie).toMatch(/Max-Age=2592000/);
-      const session = await app.request("/api/v1/auth/session", { headers: withSession(sessionCookie(res)!) });
-      expect(await session.json()).toEqual({ authenticated: true, via: "session" });
-    });
-
-    it("makes enrollment tokens single-use", async () => {
-      const token = auth.createEnrollmentToken();
-      expect((await enroll(new SoftAuthenticator(), token)).status).toBe(201);
-      const again = await post("/api/v1/auth/enroll/options", { token });
-      expect(again.status).toBe(401);
-      expect((await again.json()).error.code).toBe("invalid_enrollment_token");
-    });
-
-    it("rejects a token used concurrently by two registrations after the first completes", async () => {
-      const token = auth.createEnrollmentToken();
-      const a = await (await post("/api/v1/auth/enroll/options", { token })).json();
-      const b = await (await post("/api/v1/auth/enroll/options", { token })).json();
-      const first = await post("/api/v1/auth/enroll/verify", { token, name: "A", response: new SoftAuthenticator().register(a.challenge) });
-      expect(first.status).toBe(201);
-      const second = await post("/api/v1/auth/enroll/verify", { token, name: "B", response: new SoftAuthenticator().register(b.challenge) });
-      expect(second.status).toBe(401);
-      expect(auth.listPasskeys().map((p) => p.name)).toEqual(["A"]);
-    });
-
-    it("expires enrollment tokens after 15 minutes", async () => {
-      const token = auth.createEnrollmentToken();
-      now = new Date(now.getTime() + 15 * 60 * 1000 + 1);
-      expect((await post("/api/v1/auth/enroll/options", { token })).status).toBe(401);
-    });
-
-    it("stores only a hash of the enrollment token", () => {
-      const token = auth.createEnrollmentToken();
-      const raw = JSON.stringify(handle.sqlite.prepare("select * from enrollment_tokens").all());
-      expect(raw).not.toContain(token);
-    });
-
-    it("requires a token or a session, and lets a signed-in user add another passkey", async () => {
-      expect((await post("/api/v1/auth/enroll/options", {})).status).toBe(401);
-      const phone = new SoftAuthenticator();
-      await enroll(phone);
-      const sid = await login(phone);
-      const options = await (await post("/api/v1/auth/enroll/options", {}, withSession(sid))).json();
-      const laptop = new SoftAuthenticator();
-      expect(options.excludeCredentials).toEqual([{ id: b64u(phone.credentialId), type: "public-key", transports: ["internal"] }]);
-      const res = await post("/api/v1/auth/enroll/verify", { name: "Laptop", response: laptop.register(options.challenge) }, withSession(sid));
-      expect(res.status).toBe(201);
-      expect(auth.listPasskeys().map((p) => p.name)).toEqual(["Phone", "Laptop"]);
-    });
-
-    it("rejects a registration for a different origin", async () => {
-      const token = auth.createEnrollmentToken();
-      const options = await (await post("/api/v1/auth/enroll/options", { token })).json();
-      const res = await post("/api/v1/auth/enroll/verify", {
-        token,
-        name: "Evil",
-        response: new SoftAuthenticator().register(options.challenge, { origin: "https://evil.example" }),
+  describe("browser sign-in", () => {
+    it("redirects to the IdP with PKCE, state and nonce, binding the state to the browser", async () => {
+      const res = await app.request("/api/v1/auth/login?returnTo=%2Fprojects%3Fx%3D1");
+      expect(res.status).toBe(302);
+      const url = new URL(res.headers.get("location")!);
+      expect(`${url.origin}${url.pathname}`).toBe(`${idp.issuer}/authorize`);
+      const q = Object.fromEntries(url.searchParams);
+      expect(q).toMatchObject({
+        response_type: "code",
+        client_id: "prana-web",
+        redirect_uri: `${ORIGIN}/api/v1/auth/callback`,
+        scope: "openid",
+        code_challenge_method: "S256",
       });
-      expect(res.status).toBe(400);
-      expect(auth.listPasskeys()).toEqual([]);
-      // The token was not consumed by the failed attempt.
-      expect((await post("/api/v1/auth/enroll/options", { token })).status).toBe(200);
-    });
-  });
-
-  describe("login", () => {
-    let device: SoftAuthenticator;
-    beforeEach(async () => {
-      device = new SoftAuthenticator();
-      await enroll(device);
+      expect(q.state).toBe(cookie(res, "pb_login"));
+      expect(q.nonce).toBeTruthy();
+      expect(q.code_challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(res.headers.get("set-cookie")).toMatch(/pb_login=[^;]+;.*Path=\/api\/v1\/auth\/callback.*HttpOnly.*Secure.*SameSite=Lax/);
+      const [row] = handle.db.select().from(oidcLogins).all();
+      expect(row).toMatchObject({ stateHash: createHash("sha256").update(q.state!).digest("hex"), returnTo: "/projects?x=1" });
     });
 
-    it("signs in with a discoverable credential and tracks counter/last use", async () => {
-      const options = await (await post("/api/v1/auth/login/options", {})).json();
-      expect(options.allowCredentials).toBeUndefined();
-      expect(options.userVerification).toBe("preferred");
-      const res = await post("/api/v1/auth/login/verify", device.assert(options.challenge));
-      expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ authenticated: true, via: "session" });
-      expect(sessionCookie(res)).toMatch(/^[A-Za-z0-9_-]{43}$/);
-      expect(auth.listPasskeys()[0]!.lastUsedAt).toBe(now.toISOString());
+    it("signs in through the IdP, returns to the starting page and authenticates by session cookie", async () => {
+      const { callback: path, loginCookie } = await authorize("/forecast");
+      const res = await callback(path, loginCookie);
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toBe("/forecast");
+      const sid = cookie(res, "pb_session")!;
+      expect(res.headers.get("set-cookie")).toMatch(/pb_login=;/);
+      expect(handle.db.select().from(sessions).all()).toEqual([expect.objectContaining({ subject: "user-1", idHash: createHash("sha256").update(sid).digest("hex") })]);
+      expect(await (await app.request("/api/v1/auth/session", { headers: withSession(sid) })).json()).toEqual({ authenticated: true, via: "session" });
+      expect(await (await app.request("/api/v1/things", { headers: withSession(sid) })).json()).toEqual({ kind: "session" });
+      expect(handle.db.select().from(oidcLogins).all()).toEqual([]);
     });
 
-    it("makes challenges single-use", async () => {
-      const { challenge } = await (await post("/api/v1/auth/login/options", {})).json();
-      expect((await post("/api/v1/auth/login/verify", device.assert(challenge))).status).toBe(200);
-      const replay = await post("/api/v1/auth/login/verify", device.assert(challenge));
-      expect(replay.status).toBe(401);
+    it("only returns to same-origin paths", async () => {
+      for (const target of ["//evil.example", "/\\evil.example", "https://evil.example/", "inbox", "/x\r\nSet-Cookie: a=b"]) {
+        const { callback: path, loginCookie } = await authorize(target);
+        expect((await callback(path, loginCookie)).headers.get("location"), target).toBe("/");
+      }
     });
 
-    it("expires challenges after 5 minutes", async () => {
-      const { challenge } = await (await post("/api/v1/auth/login/options", {})).json();
-      now = new Date(now.getTime() + 5 * 60 * 1000 + 1);
-      expect((await post("/api/v1/auth/login/verify", device.assert(challenge))).status).toBe(401);
+    it("refuses a callback without this browser's state cookie, and a replayed or expired one", async () => {
+      const first = await authorize();
+      expect((await callback(first.callback)).headers.get("location")).toBe("/login?error=failed");
+      expect((await callback(first.callback, "someone-elses-state")).headers.get("location")).toBe("/login?error=failed");
+
+      const ok = await authorize();
+      expect(cookie(await callback(ok.callback, ok.loginCookie), "pb_session")).toBeTruthy();
+      const replay = await callback(ok.callback, ok.loginCookie);
+      expect(replay.headers.get("location")).toBe("/login?error=failed");
+      expect(cookie(replay, "pb_session")).toBeUndefined();
+
+      const late = await authorize();
+      now = new Date(now.getTime() + 11 * 60 * 1000);
+      expect((await callback(late.callback, late.loginCookie)).headers.get("location")).toBe("/login?error=failed");
     });
 
-    it("rejects a registration challenge used for login, unknown credentials and bad signatures", async () => {
-      const reg = await (await post("/api/v1/auth/enroll/options", { token: auth.createEnrollmentToken() })).json();
-      expect((await post("/api/v1/auth/login/verify", device.assert(reg.challenge))).status).toBe(401);
-
-      const { challenge } = await (await post("/api/v1/auth/login/options", {})).json();
-      const stranger = await post("/api/v1/auth/login/verify", new SoftAuthenticator().assert(challenge));
-      expect((await stranger.json()).error.code).toBe("unknown_passkey");
-
-      const c2 = (await (await post("/api/v1/auth/login/options", {})).json()).challenge;
-      const forged = device.assert(c2);
-      forged.response.signature = b64u(randomBytes(70));
-      expect((await post("/api/v1/auth/login/verify", forged)).status).toBe(401);
+    it("refuses a callback naming another issuer (mix-up) or carrying a forged code", async () => {
+      const { callback: path, loginCookie } = await authorize();
+      const mixed = path.replace(/iss=[^&]+/, `iss=${encodeURIComponent(other.issuer)}`);
+      expect((await callback(mixed, loginCookie)).headers.get("location")).toBe("/login?error=failed");
+      const forged = await authorize();
+      const bad = forged.callback.replace(/code=[^&]+/, "code=forged");
+      expect((await callback(bad, forged.loginCookie)).headers.get("location")).toBe("/login?error=failed");
     });
 
-    it("signs out by destroying the session", async () => {
-      const sid = await login(device);
-      const res = await post("/api/v1/auth/logout", {}, withSession(sid));
-      expect(res.status).toBe(204);
-      expect(res.headers.get("set-cookie")).toMatch(/pb_session=;/);
-      expect((await app.request("/api/v1/things", { headers: withSession(sid) })).status).toBe(401);
+    it("reports a cancelled sign-in", async () => {
+      idp.failNextAuthorization("access_denied");
+      const { callback: path, loginCookie } = await authorize();
+      expect((await callback(path, loginCookie)).headers.get("location")).toBe("/login?error=access_denied");
+    });
+
+    it("refuses accounts outside the allowlist", async () => {
+      idp.setSubject("intruder");
+      const { callback: path, loginCookie } = await authorize();
+      const res = await callback(path, loginCookie);
+      expect(res.headers.get("location")).toBe("/login?error=forbidden");
+      expect(cookie(res, "pb_session")).toBeUndefined();
+      expect(handle.db.select().from(sessions).all()).toEqual([]);
+    });
+
+    it("reports an unreachable IdP, and retries discovery on the next attempt", async () => {
+      const down = new AuthService(handle.db, { origin: ORIGIN, oidc: { ...oidc, issuer: "http://127.0.0.1:9" } });
+      const downApp = new OpenAPIHono<AuthEnv>().route("/api/v1/auth", createAuthRoutes({ auth: down }));
+      const res = await downApp.request("/api/v1/auth/login");
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toBe("/login?error=idp_unavailable");
+      await expect(down.metadata()).rejects.toThrow(/could not be reached/);
+    });
+
+    it("refuses an IdP whose discovery document names another issuer", async () => {
+      const wrong = new AuthService(handle.db, { origin: ORIGIN, oidc: { ...oidc, issuer: `${idp.issuer}/` } });
+      await expect(wrong.metadata()).rejects.toThrow(/names issuer/);
     });
   });
 
   describe("sessions", () => {
     let sid: string;
     beforeEach(async () => {
-      const device = new SoftAuthenticator();
-      await enroll(device);
-      sid = await login(device);
-    });
-
-    it("stores only the SHA-256 hash of the session id", () => {
-      const rows = handle.db.select().from(sessions).all();
-      expect(rows.map((r) => r.idHash)).toContain(createHash("sha256").update(sid).digest("hex"));
-      expect(JSON.stringify(rows)).not.toContain(sid);
+      sid = await signIn();
     });
 
     it("slides the 30-day expiry on use and re-issues the cookie", async () => {
       now = new Date(now.getTime() + 29 * DAY);
       const res = await app.request("/api/v1/things", { headers: withSession(sid) });
       expect(res.status).toBe(200);
-      expect(sessionCookie(res)).toBe(sid);
+      expect(cookie(res, "pb_session")).toBe(sid);
       now = new Date(now.getTime() + 29 * DAY);
       expect((await app.request("/api/v1/things", { headers: withSession(sid) })).status).toBe(200);
     });
@@ -296,91 +201,100 @@ describe("auth", () => {
       expect(handle.db.select().from(sessions).all()).toEqual([]);
     });
 
+    it("ends sessions of a subject removed from the allowlist", async () => {
+      oidc.allowedSubjects = ["someone-else"];
+      expect((await app.request("/api/v1/things", { headers: withSession(sid) })).status).toBe(401);
+      expect(handle.db.select().from(sessions).all()).toEqual([]);
+    });
+
     it("enforces the CSRF header on unsafe cookie requests only", async () => {
       const blocked = await app.request("/api/v1/things", { method: "POST", headers: withSession(sid) });
       expect(blocked.status).toBe(403);
       expect((await blocked.json()).error.code).toBe("csrf");
       expect((await app.request("/api/v1/things", { method: "POST", headers: withSession(sid, CSRF) })).status).toBe(201);
-      expect((await app.request("/api/v1/things", { headers: withSession(sid) })).status).toBe(200);
-      const logout = await app.request("/api/v1/auth/logout", { method: "POST", headers: withSession(sid) });
-      expect(logout.status).toBe(403);
+      expect((await app.request("/api/v1/auth/logout", { method: "POST", headers: withSession(sid) })).status).toBe(403);
     });
 
-    it("does not accept the session cookie on bearer-only endpoints", async () => {
+    it("signs out: destroys the session and returns the IdP's end-session URL", async () => {
+      const res = await app.request("/api/v1/auth/logout", { method: "POST", headers: withSession(sid, CSRF) });
+      expect(res.status).toBe(200);
+      const { redirectTo } = (await res.json()) as { redirectTo: string };
+      const url = new URL(redirectTo);
+      expect(`${url.origin}${url.pathname}`).toBe(`${idp.issuer}/end_session`);
+      expect(Object.fromEntries(url.searchParams)).toEqual({ client_id: "prana-web", post_logout_redirect_uri: `${ORIGIN}/login` });
+      expect(res.headers.get("set-cookie")).toMatch(/pb_session=;/);
+      expect((await app.request("/api/v1/things", { headers: withSession(sid) })).status).toBe(401);
+    });
+
+    it("does not accept the session cookie on /mcp", async () => {
       const res = await app.request("/mcp", { method: "POST", headers: withSession(sid, CSRF) });
       expect(res.status).toBe(401);
-      expect(res.headers.get("www-authenticate")).toMatch(/^Bearer/);
-    });
-
-    it("manages passkeys: list, rename, delete, 404s", async () => {
-      const list = await (await app.request("/api/v1/auth/passkeys", { headers: withSession(sid) })).json();
-      expect(list.items).toHaveLength(1);
-      const id = list.items[0].id as string;
-      const renamed = await app.request(`/api/v1/auth/passkeys/${id}`, {
-        method: "PATCH",
-        headers: withSession(sid, { ...CSRF, "Content-Type": "application/json" }),
-        body: JSON.stringify({ name: "  Work phone " }),
-      });
-      expect((await renamed.json()).name).toBe("Work phone");
-      const bad = await app.request(`/api/v1/auth/passkeys/${id}`, {
-        method: "PATCH",
-        headers: withSession(sid, { ...CSRF, "Content-Type": "application/json" }),
-        body: JSON.stringify({ name: "" }),
-      });
-      expect(bad.status).toBe(400);
-      expect((await app.request(`/api/v1/auth/passkeys/${id}`, { method: "DELETE", headers: withSession(sid, CSRF) })).status).toBe(204);
-      const missing = await app.request(`/api/v1/auth/passkeys/${id}`, { method: "DELETE", headers: withSession(sid, CSRF) });
-      expect(missing.status).toBe(404);
-      expect(await missing.json()).toEqual({ error: { code: "not_found", message: "Passkey not found" } });
+      expect(res.headers.get("www-authenticate")).toBe(`Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp"`);
     });
   });
 
-  describe("API tokens", () => {
-    let sid: string;
-    beforeEach(async () => {
-      const device = new SoftAuthenticator();
-      await enroll(device);
-      sid = await login(device);
+  describe("bearer access tokens", () => {
+    it("accepts tokens for this server (origin or /mcp audience) on the API and /mcp, without CSRF", async () => {
+      for (const aud of [ORIGIN, `${ORIGIN}/mcp`]) {
+        const { access_token } = await idp.mint({ aud });
+        const api = await app.request("/api/v1/things", { method: "POST", headers: bearer(access_token) });
+        expect(api.status, aud).toBe(201);
+        expect(await api.json()).toEqual({ kind: "bearer", subject: "user-1" });
+        expect((await app.request("/mcp", { method: "POST", headers: bearer(access_token) })).status, aud).toBe(200);
+      }
+      const { access_token } = await idp.mint({ aud: ORIGIN });
+      expect(await (await app.request("/api/v1/auth/session", { headers: bearer(access_token) })).json()).toEqual({ authenticated: true, via: "bearer" });
     });
 
-    it("creates a token shown once, authenticates bearer requests without CSRF, tracks use, and revokes", async () => {
-      const created = await post("/api/v1/auth/tokens", { name: "Claude" }, withSession(sid));
-      expect(created.status).toBe(201);
-      const { token, plaintext } = await created.json();
-      expect(plaintext).toMatch(/^pb_[A-Za-z0-9_-]{43}$/);
-      expect(token).toMatchObject({ name: "Claude", prefix: plaintext.slice(0, 10), lastUsedAt: null });
-      expect(JSON.stringify(handle.db.select().from(apiTokens).all())).not.toContain(plaintext);
-
-      now = new Date(now.getTime() + 1000);
-      const bearer = { Authorization: `Bearer ${plaintext}` };
-      const res = await app.request("/api/v1/things", { method: "POST", headers: bearer });
-      expect(res.status).toBe(201);
-      expect(await res.json()).toEqual({ via: "token" });
-      expect((await app.request("/mcp", { method: "POST", headers: bearer })).status).toBe(200);
-
-      const listed = await (await app.request("/api/v1/auth/tokens", { headers: withSession(sid) })).json();
-      expect(listed.items).toEqual([{ ...token, lastUsedAt: now.toISOString() }]);
-      const listedJson = JSON.stringify(listed);
-      expect(listedJson).not.toContain(plaintext);
-
-      expect((await app.request(`/api/v1/auth/tokens/${token.id}`, { method: "DELETE", headers: bearer })).status).toBe(204);
-      expect((await app.request("/api/v1/things", { headers: bearer })).status).toBe(401);
-      expect((await app.request("/mcp", { method: "POST", headers: bearer })).status).toBe(401);
-      expect((await (await app.request("/api/v1/auth/tokens", { headers: withSession(sid) })).json()).items).toEqual([]);
-      expect((await app.request(`/api/v1/auth/tokens/${token.id}`, { method: "DELETE", headers: withSession(sid, CSRF) })).status).toBe(404);
+    it("rejects tokens for another audience, from another issuer, expired, of the wrong type, or malformed", async () => {
+      const now = Math.floor(Date.now() / 1000);
+      const claims = { iss: idp.issuer, sub: "user-1", aud: ORIGIN, iat: now, exp: now + 600 };
+      const rejected = {
+        "other audience": (await idp.mint({ aud: "https://elsewhere.example" })).access_token,
+        "other issuer": (await other.mint({ aud: ORIGIN })).access_token,
+        "other issuer's key, our iss": await other.sign(claims),
+        expired: (await idp.mint({ aud: ORIGIN, expiresIn: -120 })).access_token,
+        "refresh token type": await idp.sign({ ...claims, type: "refresh" }),
+        "ID token": (await idp.mint({ aud: ORIGIN })).id_token!,
+        "no expiry": await idp.sign({ iss: idp.issuer, sub: "user-1", aud: ORIGIN }),
+        garbage: "not-a-jwt",
+      };
+      for (const [label, token] of Object.entries(rejected)) {
+        for (const path of ["/api/v1/things", "/mcp"]) {
+          const res = await app.request(path, { method: "POST", headers: bearer(token) });
+          expect(res.status, `${label} on ${path}`).toBe(401);
+          expect((await res.json()).error.code, label).toBe("invalid_token");
+          expect(res.headers.get("www-authenticate"), label).toMatch(/^Bearer error="invalid_token", resource_metadata="/);
+        }
+      }
+      const noScheme = await app.request("/api/v1/things", { headers: { Authorization: "Basic abc" } });
+      expect(noScheme.status).toBe(401);
     });
 
-    it("never falls back to the cookie when a bearer token is invalid", async () => {
-      const res = await app.request("/api/v1/things", { headers: withSession(sid, { Authorization: "Bearer pb_nope" }) });
+    it("refuses valid tokens of subjects outside the allowlist with 403", async () => {
+      const { access_token } = await idp.mint({ aud: ORIGIN, sub: "intruder" });
+      for (const path of ["/api/v1/things", "/mcp"]) {
+        const res = await app.request(path, { method: "POST", headers: bearer(access_token) });
+        expect(res.status, path).toBe(403);
+        expect((await res.json()).error.code).toBe("forbidden");
+      }
+    });
+
+    it("never falls back to the session cookie when the bearer token is invalid", async () => {
+      const sid = await signIn();
+      const res = await app.request("/api/v1/things", { headers: { ...bearer("nope"), Cookie: `pb_session=${sid}` } });
       expect(res.status).toBe(401);
-      expect((await res.json()).error.code).toBe("invalid_token");
     });
+  });
 
-    it("requires authentication for token and passkey management", async () => {
-      expect((await app.request("/api/v1/auth/tokens")).status).toBe(401);
-      expect((await post("/api/v1/auth/tokens", { name: "x" })).status).toBe(401);
-      expect((await app.request("/api/v1/auth/passkeys")).status).toBe(401);
-      expect((await app.request("/api/v1/auth/session")).status).toBe(401);
+  it("publishes the native sign-in configuration, with a null client id when none is configured", async () => {
+    expect(await (await app.request("/api/v1/auth/config")).json()).toEqual({
+      issuer: idp.issuer,
+      clientId: "prana-native",
+      resource: ORIGIN,
+      scopes: "openid offline_access",
     });
+    delete oidc.publicClientId;
+    expect((await (await app.request("/api/v1/auth/config")).json()).clientId).toBeNull();
   });
 });

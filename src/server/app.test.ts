@@ -6,19 +6,23 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openDatabase } from "../db/connection.js";
 import { createDomain } from "../domain/index.js";
 import { FsBlobStore } from "../storage/fs.js";
+import { startFakeIdp, type FakeIdp } from "../../test/fake-idp.js";
 import { createApp } from "./app.js";
-import { AuthService } from "./auth/service.js";
 
 const ORIGIN = "http://localhost:3000";
-const config = { origin: ORIGIN, rpId: "localhost", rpName: "prana-bindu" };
 
 describe("createApp", () => {
   let dir: string;
   let app: Hono;
   let bearer: Record<string, string>;
-  let auth: AuthService;
+  let idp: FakeIdp;
 
-  beforeAll(() => {
+  beforeAll(async () => {
+    idp = await startFakeIdp();
+    const config = {
+      origin: ORIGIN,
+      oidc: { issuer: idp.issuer, clientId: "prana-web", clientSecret: "prana-web-secret", publicClientId: "prana-native", allowedSubjects: ["user-1"] },
+    };
     dir = mkdtempSync(join(tmpdir(), "pb-app-"));
     const webDir = join(dir, "web");
     mkdirSync(join(webDir, "assets"), { recursive: true });
@@ -35,10 +39,12 @@ describe("createApp", () => {
       runImport: () => Promise.reject(new Error("not used")),
       webDir,
     });
-    auth = new AuthService(handle.db, config);
-    bearer = { Authorization: `Bearer ${auth.createApiToken("test").plaintext}` };
+    bearer = { Authorization: `Bearer ${(await idp.mint({ aud: ORIGIN })).access_token}` };
   });
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  afterAll(async () => {
+    await idp.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
 
   describe("SPA", () => {
     it("serves files, with immutable caching for hashed assets", async () => {
@@ -85,54 +91,67 @@ describe("createApp", () => {
       const doc = await res.json();
       expect(doc.openapi).toBe("3.1.0");
       expect(Object.keys(doc.components.securitySchemes).sort()).toEqual(["bearerAuth", "cookieAuth"]);
-      expect(doc.paths["/auth/login/verify"].post.security).toEqual([]);
-      expect(doc.paths["/auth/tokens"]).toBeDefined();
+      expect(doc.paths["/auth/login"].get.security).toEqual([]);
+      expect(doc.paths["/auth/config"].get.security).toEqual([]);
+      expect(doc.paths["/auth/tokens"]).toBeUndefined();
       expect(doc.paths["/tasks"]).toBeDefined();
     });
 
-    it("protects domain routes and accepts bearer tokens", async () => {
+    it("protects domain routes and accepts the sign-in server's bearer tokens", async () => {
       const anon = await app.request("/api/v1/settings");
       expect(anon.status).toBe(401);
       expect(await anon.json()).toEqual({ error: { code: "unauthorized", message: "Authentication required" } });
+      expect(anon.headers.get("www-authenticate")).toBe(`Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource"`);
       expect((await app.request("/api/v1/settings", { headers: bearer })).status).toBe(200);
     });
 
-    it("leaves login and session endpoints public", async () => {
-      expect((await app.request("/api/v1/auth/session")).status).toBe(401);
-      const res = await app.request("/api/v1/auth/login/options", { method: "POST", headers: { "X-Requested-With": "prana-bindu" } });
+    it("publishes the sign-in configuration for native clients", async () => {
+      const res = await app.request("/api/v1/auth/config");
       expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ issuer: idp.issuer, clientId: "prana-native", resource: ORIGIN, scopes: "openid offline_access" });
     });
 
-    it("requires a bearer token for /mcp", async () => {
+    it("publishes protected resource metadata naming the sign-in server, for the origin and for /mcp", async () => {
+      for (const resource of [ORIGIN, `${ORIGIN}/mcp`]) {
+        const res = await app.request(`/.well-known/oauth-protected-resource${resource.slice(ORIGIN.length)}`);
+        expect(await res.json()).toEqual({
+          resource,
+          authorization_servers: [idp.issuer],
+          bearer_methods_supported: ["header"],
+          resource_name: "prana-bindu",
+        });
+      }
+      expect((await app.request("/.well-known/oauth-authorization-server")).status).toBe(404);
+      expect((await app.request("/oauth/register", { method: "POST" })).status).toBe(404);
+    });
+
+    it("requires a bearer token for /mcp and points at the /mcp resource metadata", async () => {
       const res = await app.request("/mcp", { method: "POST" });
       expect(res.status).toBe(401);
-      expect(res.headers.get("www-authenticate")).toMatch(/^Bearer/);
+      expect(res.headers.get("www-authenticate")).toBe(`Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp"`);
     });
 
-    // The "Add to inbox" Shortcut (docs/spec.md §15) sends exactly this request, treats an `id` in
-    // the answer as success and speaks `error.message` otherwise. It has no tests of its own.
-    it("serves the Siri Shortcut: bearer JSON POST to /tasks without the CSRF header", async () => {
-      const siri = auth.createApiToken("Siri");
-      const send = (name: string) =>
+    // Native clients (the iOS share extension and App Intents) send exactly this: bearer JSON, no CSRF header.
+    it("accepts a bearer JSON POST to /tasks without the CSRF header, and rejects an expired token", async () => {
+      const send = (token: string, name: string) =>
         app.request("/api/v1/tasks", {
           method: "POST",
-          headers: { Authorization: `Bearer ${siri.plaintext}`, "Content-Type": "application/json; charset=utf-8" },
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json; charset=utf-8" },
           body: JSON.stringify({ name }),
         });
 
       const said = "Call Mum’s office tomorrow 3pm #errands 📞";
-      const res = await send(said);
+      const res = await send((await idp.mint({ aud: `${ORIGIN}/mcp` })).access_token, said);
       expect(res.status).toBe(201);
       const task = await res.json();
-      expect(task.id).toEqual(expect.any(String));
       expect(task).toMatchObject({ name: said, inInbox: true, parentId: null, dueDate: null, deferDate: null, tagIds: [], flagged: false });
       const inbox = await (await app.request("/api/v1/tasks?inbox=true", { headers: bearer })).json();
       expect(inbox.items.map((t: { id: string }) => t.id)).toContain(task.id);
 
-      auth.revokeApiToken(siri.token.id);
-      const revoked = await send("Buy milk");
-      expect(revoked.status).toBe(401);
-      expect((await revoked.json()).error.message).toBe("The bearer token is invalid or revoked");
+      const expired = await send((await idp.mint({ aud: ORIGIN, expiresIn: -120 })).access_token, "Buy milk");
+      expect(expired.status).toBe(401);
+      expect((await expired.json()).error).toEqual({ code: "invalid_token", message: "The access token has expired" });
+      expect(expired.headers.get("www-authenticate")).toContain('error="invalid_token"');
     });
   });
 

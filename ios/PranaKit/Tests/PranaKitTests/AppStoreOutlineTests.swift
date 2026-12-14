@@ -14,7 +14,7 @@ struct AppStoreOutlineTests {
     func makeStore() async -> AppStore {
         let server = self.server
         let origin = StubURLProtocol.register { server.handle($0) }
-        try? credentials.save(Credentials(origin: origin, token: "pb_test"))
+        try? credentials.save(Credentials.test(origin))
         let store = AppStore(credentialStore: credentials, session: StubURLProtocol.session())
         await store.loadShared()
         await store.load(.inbox)

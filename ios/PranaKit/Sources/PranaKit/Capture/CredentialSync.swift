@@ -2,8 +2,9 @@
 
 import Foundation
 
-/// The WatchConnectivity application context through which the phone gives the watch its server and token (the
-/// watch then sends requests itself). The phone sends a new context whenever it signs in or out.
+/// The WatchConnectivity application context through which the phone gives the watch its own token set (the watch
+/// then sends requests and refreshes its tokens itself). After signing in, the phone authorizes a second time for the
+/// watch and sends that token set; it sends a sign-out when it signs out.
 public enum CredentialSync {
     /// What a received context asks the watch to do.
     public enum Update: Sendable, Hashable {
@@ -19,22 +20,31 @@ public enum CredentialSync {
         }
     }
 
-    private static let originKey = "origin"
-    private static let tokenKey = "token"
+    private static let credentialsKey = "credentials"
     private static let signedOutKey = "signedOut"
+    private static let sentAtKey = "sentAt"
 
-    /// The context the phone sends: the origin and token, or a signed-out marker.
-    public static func context(for credentials: Credentials?) -> [String: Any] {
-        guard let credentials else { return [signedOutKey: true] }
-        return [originKey: credentials.origin.absoluteString, tokenKey: credentials.token]
+    /// The context the phone sends at `sentAt`: the watch's token set, or a signed-out marker. The time also makes
+    /// each context differ from the last (WatchConnectivity drops an equal one).
+    public static func context(for credentials: Credentials?, sentAt: Date) -> [String: Any] {
+        var context: [String: Any] = [sentAtKey: sentAt.timeIntervalSince1970]
+        if let credentials, let data = try? JSONEncoder().encode(credentials) {
+            context[credentialsKey] = data
+        } else {
+            context[signedOutKey] = true
+        }
+        return context
     }
 
-    /// The update a received context asks for, or nil when it carries neither credentials nor a sign-out.
-    public static func update(from context: [String: Any]) -> Update? {
-        if context[signedOutKey] as? Bool == true { return .signedOut }
-        guard let originText = context[originKey] as? String, let token = context[tokenKey] as? String, !token.isEmpty,
-            originText.contains("://"), let origin = Credentials.origin(from: originText)
+    /// The update a received context asks for and when it was sent, or nil when it carries neither credentials nor a
+    /// sign-out, or was sent no later than `lastApplied` (the watch is given the last context again whenever its
+    /// session activates; applying it again would replace tokens the watch has since refreshed).
+    public static func update(from context: [String: Any], after lastApplied: TimeInterval?) -> (update: Update, sentAt: TimeInterval)? {
+        let sentAt = context[sentAtKey] as? TimeInterval ?? 0
+        if let lastApplied, sentAt <= lastApplied { return nil }
+        if context[signedOutKey] as? Bool == true { return (.signedOut, sentAt) }
+        guard let data = context[credentialsKey] as? Data, let credentials = try? JSONDecoder().decode(Credentials.self, from: data)
         else { return nil }
-        return .signedIn(Credentials(origin: origin, token: token))
+        return (.signedIn(credentials), sentAt)
     }
 }
