@@ -28,7 +28,18 @@ test("quick entry to the inbox, assign a project, then clean up", async ({ signe
   await expect(inspector.getByLabel("Title")).toHaveValue(title);
   await inspector.getByRole("combobox", { name: "Project" }).fill(projectName.slice(0, 7));
   await page.getByRole("option", { name: projectName }).click();
-  await expect(inspector.getByTestId("inspector-project")).toHaveText(projectName);
+  const selectedProject = inspector.getByTestId("inspector-project");
+  await expect(selectedProject).toHaveText(projectName);
+
+  // Compare the rendered text, not its container: the text used to sit against the top border.
+  const textCentre = await selectedProject.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const { top, height } = range.getBoundingClientRect();
+    return top + height / 2;
+  });
+  const clearProject = (await inspector.getByRole("button", { name: "Clear project" }).boundingBox())!;
+  expect(Math.abs(textCentre - (clearProject.y + clearProject.height / 2))).toBeLessThan(2);
 
   await page.getByRole("button", { name: "Clean up" }).click();
   await expect(row(page, title)).toHaveCount(0);

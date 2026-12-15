@@ -111,6 +111,30 @@ test.describe("mobile", () => {
     await expect(row(page, title)).toHaveCount(0);
   });
 
+  test("a long selected project fits the inspector and can be opened or cleared", async ({ signedIn: page, api }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    const project = await api.post<Project>("/projects", { name: uniq("Home maintenance and repairs planned for the next several years") });
+    const task = await api.post<Task>("/tasks", { name: uniq("Book the electrician"), inbox: true });
+    await api.patch(`/tasks/${task.id}`, { assignedProjectId: project.id });
+    await page.goto("/inbox");
+
+    const inspector = page.getByRole("dialog", { name: "Inspector" });
+    await row(page, task.name).click();
+    const projectLink = inspector.getByRole("link", { name: project.task.name });
+    const clearProject = inspector.getByRole("button", { name: "Clear project" });
+    // The long name truncates before the clear button instead of pushing it off-screen.
+    expect(await projectLink.evaluate((link) => link.scrollWidth > link.clientWidth)).toBe(true);
+    await expect(clearProject).toBeInViewport({ ratio: 1 });
+    await projectLink.click();
+    await expect(page).toHaveURL(`/projects?project=${project.id}`);
+
+    await page.goto("/inbox");
+    await row(page, task.name).click();
+    await clearProject.click();
+    await expect(inspector.getByRole("combobox", { name: "Project" })).toBeVisible();
+    await expect.poll(async () => (await api.get<Task>(`/tasks/${task.id}`)).assignedProjectId).toBeNull();
+  });
+
   test("Reorder shows trailing grips that drag at once; Done and navigation hide them", async ({ signedIn: page, api }) => {
     const project = await api.post<Project>("/projects", { name: uniq("Reorder") });
     const alpha = await api.post<Task>("/tasks", { name: "alpha", projectId: project.id });

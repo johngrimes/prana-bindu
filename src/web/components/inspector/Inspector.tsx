@@ -249,21 +249,15 @@ function TaskInspector({ id }: { id: string }) {
         ) : (
           <FieldRow label="Project">
             {projectRecord ? (
-              <div className="gambol-input-group">
-                <span className="gambol-input gambol-truncate" data-testid="inspector-project">
-                  {projectRecord.task.name}
+              <div className="gambol-row gambol-field-row-value">
+                <span className="gambol-chip">
+                  <Link to={`/projects?project=${encodeURIComponent(projectRecord.id)}`} title={projectRecord.task.name} data-testid="inspector-project">
+                    {projectRecord.task.name}
+                  </Link>
+                  <button type="button" className="gambol-chip-remove" aria-label="Clear project" onClick={() => setProject(null)}>
+                    <Icon name="close" small />
+                  </button>
                 </span>
-                <Link
-                  to={`/projects?project=${encodeURIComponent(projectRecord.id)}`}
-                  className="gambol-btn gambol-btn-quiet gambol-btn-icon gambol-btn-sm"
-                  aria-label="Go to project"
-                  title="Go to project"
-                >
-                  <Icon name="arrow-right" small />
-                </Link>
-                <button type="button" className="gambol-btn gambol-btn-quiet gambol-btn-icon gambol-btn-sm" aria-label="Clear project" onClick={() => setProject(null)}>
-                  <Icon name="close" small />
-                </button>
               </div>
             ) : (
               <SmartMatch
