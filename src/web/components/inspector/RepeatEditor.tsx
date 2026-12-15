@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { RepeatRule } from "../../../shared/schemas";
 import { buildRule, defaultRepeat, parseRule, summarizeRepeat, WEEKDAY_CODES, type Freq, type RepeatForm, type WeekdayCode } from "../../lib/repeat";
 import { Segmented } from "./Fields";
@@ -16,9 +17,9 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 export function RepeatEditor({ repeat, onChange }: { repeat: RepeatRule | null; onChange: (repeat: RepeatRule | null) => void }) {
   if (!repeat) {
     return (
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-sm text-muted">Doesn’t repeat</span>
-        <button type="button" className="pb-btn text-sm md:min-h-[36px]" onClick={() => onChange(defaultRepeat())}>
+      <div className="gambol-row">
+        <span className="gambol-muted">Doesn’t repeat</span>
+        <button type="button" className="gambol-btn" onClick={() => onChange(defaultRepeat())}>
           Add repeat
         </button>
       </div>
@@ -29,22 +30,24 @@ export function RepeatEditor({ repeat, onChange }: { repeat: RepeatRule | null; 
   const isMonthOrYear = form.freq === "MONTHLY" || form.freq === "YEARLY";
 
   return (
-    <div className="flex flex-col gap-3" data-testid="repeat-editor">
-      <p className="rounded-lg bg-surface-2 px-3 py-2 text-sm" data-testid="repeat-summary">
-        {summarizeRepeat(repeat)}
-      </p>
-      <div className="flex flex-wrap items-center gap-2 text-sm">
+    <div className="gambol-stack" data-testid="repeat-editor">
+      <div className="gambol-card gambol-card-flat">
+        <div className="gambol-card-body" data-testid="repeat-summary">
+          {summarizeRepeat(repeat)}
+        </div>
+      </div>
+      <div className="gambol-row">
         <span>Every</span>
         <input
           type="number"
           min={1}
-          className="pb-input w-20"
+          className="gambol-input pb-input-narrow"
           aria-label="Repeat interval"
           value={form.interval}
           onChange={(e) => update({ interval: Math.max(1, Number(e.target.value) || 1) })}
         />
         <select
-          className="pb-input w-auto"
+          className="gambol-input pb-input-auto"
           aria-label="Repeat unit"
           value={form.freq}
           onChange={(e) => {
@@ -62,7 +65,7 @@ export function RepeatEditor({ repeat, onChange }: { repeat: RepeatRule | null; 
       </div>
 
       {form.freq === "WEEKLY" && (
-        <div role="group" aria-label="Repeat on weekdays" className="flex flex-wrap gap-0.5">
+        <div className="gambol-toggle-grid gambol-toggle-grid-round" role="group" aria-label="Repeat on weekdays">
           {WEEKDAY_CODES.map((d) => {
             const on = form.byDay.includes(d);
             return (
@@ -71,7 +74,6 @@ export function RepeatEditor({ repeat, onChange }: { repeat: RepeatRule | null; 
                 type="button"
                 aria-pressed={on}
                 aria-label={DAY_LONG[d]}
-                className={`h-11 w-11 rounded-full border text-sm ${on ? "border-accent bg-accent text-on-accent" : "border-line"}`}
                 onClick={() => update({ byDay: on ? form.byDay.filter((x) => x !== d) : [...form.byDay, d] })}
               >
                 {DAY_SHORT[d]}
@@ -82,7 +84,7 @@ export function RepeatEditor({ repeat, onChange }: { repeat: RepeatRule | null; 
       )}
 
       {form.freq === "YEARLY" && (
-        <div role="group" aria-label="Repeat in months" className="grid grid-cols-6 gap-1">
+        <div className="gambol-toggle-grid" role="group" aria-label="Repeat in months" style={{ "--gambol-columns": 6 } as CSSProperties}>
           {MONTHS.map((m, i) => {
             const on = form.byMonth.includes(i + 1);
             return (
@@ -90,7 +92,6 @@ export function RepeatEditor({ repeat, onChange }: { repeat: RepeatRule | null; 
                 key={m}
                 type="button"
                 aria-pressed={on}
-                className={`min-h-[44px] rounded-md border text-xs md:min-h-[36px] ${on ? "border-accent bg-accent text-on-accent" : "border-line"}`}
                 onClick={() => update({ byMonth: on ? form.byMonth.filter((x) => x !== i + 1) : [...form.byMonth, i + 1] })}
               >
                 {m}
@@ -101,7 +102,7 @@ export function RepeatEditor({ repeat, onChange }: { repeat: RepeatRule | null; 
       )}
 
       {isMonthOrYear && (
-        <div className="flex flex-col gap-2 text-sm">
+        <div className="gambol-stack gambol-gap-sm">
           <Segmented
             label="Monthly repeat mode"
             value={form.monthlyMode}
@@ -113,10 +114,10 @@ export function RepeatEditor({ repeat, onChange }: { repeat: RepeatRule | null; 
             ]}
           />
           {form.monthlyMode === "dayOfMonth" && (
-            <label className="flex items-center gap-2">
-              On day
+            <div className="gambol-row">
+              <span>On day</span>
               <select
-                className="pb-input w-auto"
+                className="gambol-input pb-input-auto"
                 aria-label="Day of month"
                 value={form.byMonthDay[0] ?? 1}
                 onChange={(e) => update({ byMonthDay: [Number(e.target.value)] })}
@@ -128,19 +129,19 @@ export function RepeatEditor({ repeat, onChange }: { repeat: RepeatRule | null; 
                 ))}
                 <option value={-1}>last</option>
               </select>
-            </label>
+            </div>
           )}
           {form.monthlyMode === "nthWeekday" && (
-            <div className="flex items-center gap-2">
-              On the
-              <select className="pb-input w-auto" aria-label="Week of month" value={form.nth} onChange={(e) => update({ nth: Number(e.target.value) })}>
+            <div className="gambol-row">
+              <span>On the</span>
+              <select className="gambol-input pb-input-auto" aria-label="Week of month" value={form.nth} onChange={(e) => update({ nth: Number(e.target.value) })}>
                 {[1, 2, 3, 4, 5, -1].map((n) => (
                   <option key={n} value={n}>
                     {n === -1 ? "last" : ["first", "second", "third", "fourth", "fifth"][n - 1]}
                   </option>
                 ))}
               </select>
-              <select className="pb-input w-auto" aria-label="Weekday" value={form.nthWeekday} onChange={(e) => update({ nthWeekday: e.target.value as WeekdayCode })}>
+              <select className="gambol-input pb-input-auto" aria-label="Weekday" value={form.nthWeekday} onChange={(e) => update({ nthWeekday: e.target.value as WeekdayCode })}>
                 {WEEKDAY_CODES.map((d) => (
                   <option key={d} value={d}>
                     {DAY_LONG[d]}
@@ -152,8 +153,8 @@ export function RepeatEditor({ repeat, onChange }: { repeat: RepeatRule | null; 
         </div>
       )}
 
-      <div className="flex flex-col gap-1.5">
-        <span className="text-xs text-muted">Schedule</span>
+      <div className="gambol-field">
+        <span className="gambol-hint">Schedule</span>
         <Segmented
           label="Repeat schedule"
           value={repeat.scheduleType}
@@ -164,8 +165,8 @@ export function RepeatEditor({ repeat, onChange }: { repeat: RepeatRule | null; 
           ]}
         />
       </div>
-      <div className="flex flex-col gap-1.5">
-        <span className="text-xs text-muted">Anchor date</span>
+      <div className="gambol-field">
+        <span className="gambol-hint">Anchor date</span>
         <Segmented
           label="Repeat anchor date"
           value={repeat.anchorDate}
@@ -178,13 +179,18 @@ export function RepeatEditor({ repeat, onChange }: { repeat: RepeatRule | null; 
         />
       </div>
       {repeat.scheduleType === "regularly" && (
-        <label className="flex min-h-[44px] items-center gap-2 text-sm">
-          <input type="checkbox" className="h-5 w-5 accent-[var(--accent)]" checked={repeat.catchUpAutomatically} onChange={(e) => onChange({ ...repeat, catchUpAutomatically: e.target.checked })} />
+        <label className="gambol-check">
+          <input
+            type="checkbox"
+            className="gambol-checkbox"
+            checked={repeat.catchUpAutomatically}
+            onChange={(e) => onChange({ ...repeat, catchUpAutomatically: e.target.checked })}
+          />
           Catch up automatically
         </label>
       )}
-      <div className="flex flex-col gap-1.5 text-sm">
-        <span className="text-xs text-muted">Ends</span>
+      <div className="gambol-field">
+        <span className="gambol-hint">Ends</span>
         <Segmented
           label="Repeat end"
           value={form.end.kind}
@@ -200,23 +206,29 @@ export function RepeatEditor({ repeat, onChange }: { repeat: RepeatRule | null; 
           ]}
         />
         {form.end.kind === "count" && (
-          <label className="flex items-center gap-2">
+          <div className="gambol-row">
             <input
               type="number"
               min={1}
-              className="pb-input w-24"
+              className="gambol-input pb-input-narrow"
               aria-label="Number of occurrences"
               value={form.end.count}
               onChange={(e) => update({ end: { kind: "count", count: Math.max(1, Number(e.target.value) || 1) } })}
             />
-            times
-          </label>
+            <span>times</span>
+          </div>
         )}
         {form.end.kind === "until" && (
-          <input type="date" className="pb-input w-auto" aria-label="Repeat until" value={form.end.date} onChange={(e) => e.target.value && update({ end: { kind: "until", date: e.target.value } })} />
+          <input
+            type="date"
+            className="gambol-input pb-input-auto"
+            aria-label="Repeat until"
+            value={form.end.date}
+            onChange={(e) => e.target.value && update({ end: { kind: "until", date: e.target.value } })}
+          />
         )}
       </div>
-      <button type="button" className="pb-btn pb-btn-danger self-start text-sm" onClick={() => onChange(null)}>
+      <button type="button" className="gambol-btn gambol-btn-danger-quiet pb-self-start" onClick={() => onChange(null)}>
         Remove repeat
       </button>
     </div>

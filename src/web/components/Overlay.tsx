@@ -1,16 +1,130 @@
-import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icons";
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-/** Keeps focus inside `container` while mounted; restores the previously focused element afterwards. */
-function useFocusTrap(container: RefObject<HTMLElement | null>, onEscape: () => void) {
-  const escapeRef = useRef(onEscape);
+/** Opens a Gambol native dialog and closes it again when React unmounts it. */
+function useNativeDialog(ref: React.RefObject<HTMLDialogElement | null>) {
   useEffect(() => {
-    escapeRef.current = onEscape;
+    const el = ref.current;
+    if (!el) return;
+    if (!el.open) el.showModal();
+    if (!el.contains(document.activeElement)) {
+      const auto = el.querySelector<HTMLElement>("[autofocus], [data-autofocus]") ?? el.querySelector<HTMLElement>(FOCUSABLE) ?? el;
+      auto.focus();
+    }
+    return () => {
+      if (el.open) el.close();
+    };
+  }, [ref]);
+}
+
+/** Closes a modal dialog when its backdrop is clicked. */
+function onBackdropClick(onClose: () => void) {
+  return (e: React.MouseEvent<HTMLDialogElement>) => {
+    if (e.target === e.currentTarget) onClose();
+  };
+}
+
+/** Modal dialog: centred on wide screens, a bottom sheet on phones, full screen with `fullOnMobile`. */
+export function Dialog({
+  title,
+  onClose,
+  children,
+  footer,
+  wide = false,
+  fullOnMobile = false,
+  hideTitle = false,
+  command = false,
+  role = "dialog",
+  testId,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  footer?: ReactNode;
+  wide?: boolean;
+  fullOnMobile?: boolean;
+  hideTitle?: boolean;
+  /** Command palette layout: no dialog header or body padding. */
+  command?: boolean;
+  role?: "dialog" | "alertdialog";
+  testId?: string;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useNativeDialog(ref);
+  const classes = ["gambol-dialog", wide ? "gambol-dialog-wide" : "", fullOnMobile ? "gambol-dialog-full" : "", command ? "gambol-command" : ""].filter(Boolean).join(" ");
+  return createPortal(
+    <dialog
+      ref={ref}
+      className={classes}
+      role={role}
+      aria-label={hideTitle ? title : undefined}
+      aria-labelledby={hideTitle ? undefined : titleId}
+      data-testid={testId}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={onBackdropClick(onClose)}
+    >
+      {!command && <span className="gambol-sheet-handle" />}
+      {!command && !hideTitle && (
+        <div className="gambol-dialog-header">
+          <h2 className="gambol-dialog-title" id={titleId}>
+            {title}
+          </h2>
+          <button type="button" className="gambol-btn gambol-btn-quiet gambol-btn-icon" aria-label="Close" onClick={onClose}>
+            <Icon name="close" />
+          </button>
+        </div>
+      )}
+      {command || hideTitle ? children : <div className="gambol-dialog-body">{children}</div>}
+      {footer && <div className="gambol-dialog-footer">{footer}</div>}
+    </dialog>,
+    document.body,
+  );
+}
+
+/** Slide-over drawer from the start edge (the sidebar on phones). */
+export function Drawer({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useNativeDialog(ref);
+  return createPortal(
+    <dialog
+      ref={ref}
+      className="gambol-drawer"
+      aria-labelledby={titleId}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={onBackdropClick(onClose)}
+    >
+      <div className="gambol-dialog-header">
+        <h2 className="gambol-dialog-title" id={titleId}>
+          {title}
+        </h2>
+        <button type="button" className="gambol-btn gambol-btn-quiet gambol-btn-icon" aria-label="Close sidebar" onClick={onClose}>
+          <Icon name="close" />
+        </button>
+      </div>
+      <div className="gambol-dialog-body">{children}</div>
+    </dialog>,
+    document.body,
+  );
+}
+
+/** Keeps focus inside a non-modal popover and returns it when the popover closes. */
+function usePopoverFocus(container: React.RefObject<HTMLElement | null>, onClose: () => void, anchor: () => HTMLElement | null) {
+  const closeRef = useRef(onClose);
+  useLayoutEffect(() => {
+    closeRef.current = onClose;
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     const el = container.current;
     if (el && !el.contains(document.activeElement)) {
@@ -20,7 +134,7 @@ function useFocusTrap(container: RefObject<HTMLElement | null>, onEscape: () => 
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         e.stopPropagation();
-        escapeRef.current();
+        closeRef.current();
         return;
       }
       if (e.key !== "Tab" || !el) return;
@@ -36,157 +150,77 @@ function useFocusTrap(container: RefObject<HTMLElement | null>, onEscape: () => 
         first?.focus();
       }
     }
-    el?.addEventListener("keydown", onKey);
+    function onPointerDown(e: PointerEvent) {
+      const target = e.target as Node | null;
+      if (!target || el?.contains(target) || anchor()?.contains(target)) return;
+      closeRef.current();
+    }
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointerDown);
     return () => {
-      el?.removeEventListener("keydown", onKey);
-      // Unless closing moved focus on purpose (e.g. to a rename field the chosen action opened).
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointerDown);
       const moved = document.activeElement && document.activeElement !== document.body && !el?.contains(document.activeElement);
       if (previous && document.contains(previous) && !moved) previous.focus();
     };
-  }, [container]);
+  }, [container, anchor]);
 }
 
-/**
- * Modal dialog: centred card on desktop, bottom sheet (or full screen with `fullOnMobile`) on phones.
- */
-export function Dialog({
-  title,
-  onClose,
-  children,
-  footer,
-  wide = false,
-  fullOnMobile = false,
-  hideTitle = false,
-  testId,
-}: {
-  title: string;
-  onClose: () => void;
-  children: ReactNode;
-  footer?: ReactNode;
-  wide?: boolean;
-  fullOnMobile?: boolean;
-  hideTitle?: boolean;
-  testId?: string;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const titleId = useId();
-  useFocusTrap(ref, onClose);
-  return createPortal(
-    <div className="fixed inset-0 z-[60] flex items-end justify-center md:items-start md:pt-[12vh]">
-      <div className="pb-anim-fade absolute inset-0 bg-black/40" onClick={onClose} aria-hidden="true" />
-      <div
-        ref={ref}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        data-testid={testId}
-        tabIndex={-1}
-        className={`pb-anim-up pb-safe-bottom relative flex w-full flex-col overflow-hidden bg-surface shadow-pop md:rounded-2xl ${
-          wide ? "md:max-w-2xl" : "md:max-w-lg"
-        } ${fullOnMobile ? "h-full md:h-auto md:max-h-[76vh]" : "max-h-[88vh] rounded-t-2xl md:max-h-[76vh]"}`}
-      >
-        <div className={`flex items-center gap-2 border-b border-line px-4 py-1.5 ${hideTitle ? "sr-only" : ""}`}>
-          <h2 id={titleId} className="flex-1 text-base font-semibold">
-            {title}
-          </h2>
-          <button type="button" className="pb-icon-btn -mr-2" aria-label="Close" onClick={onClose}>
-            <Icon name="close" />
-          </button>
-        </div>
-        <div className="pb-scroll min-h-0 flex-1">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-line px-4 py-3">{footer}</div>}
-      </div>
-    </div>,
-    document.body,
-  );
-}
-
-/** Slide-over drawer from the left (mobile sidebar). */
-export function Drawer({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useFocusTrap(ref, onClose);
-  return createPortal(
-    <div className="fixed inset-0 z-[55] md:hidden">
-      <div className="pb-anim-fade absolute inset-0 bg-black/40" onClick={onClose} aria-hidden="true" />
-      <div
-        ref={ref}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        tabIndex={-1}
-        className="pb-anim-left pb-safe-bottom absolute inset-y-0 left-0 flex w-[92%] max-w-[360px] flex-col bg-surface shadow-pop"
-      >
-        <div className="flex items-center border-b border-line px-3 py-1.5">
-          <h2 className="flex-1 px-1 font-semibold">{title}</h2>
-          <button type="button" className="pb-icon-btn" aria-label="Close sidebar" onClick={onClose}>
-            <Icon name="close" />
-          </button>
-        </div>
-        <div className="pb-scroll min-h-0 flex-1">{children}</div>
-      </div>
-    </div>,
-    document.body,
-  );
-}
-
-/** Anchored popover (menus, view options). On phones it renders as a bottom sheet. */
+/** Anchored popover (menus, view options). On phones Gambol renders it as a bottom sheet. */
 export function Popover({
   anchor,
   onClose,
   children,
   label,
   align = "left",
-  width = 300,
+  wide = false,
 }: {
-  /** Anchor element, or a getter resolved after mount (keeps ref reads out of render). */
   anchor: HTMLElement | null | (() => HTMLElement | null);
   onClose: () => void;
   children: ReactNode;
   label: string;
   align?: "left" | "right";
-  width?: number;
+  wide?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  useFocusTrap(ref, onClose);
-  const mobile = window.matchMedia("(max-width: 767.98px)").matches;
+  const anchorRef = useRef(anchor);
+  useEffect(() => {
+    anchorRef.current = anchor;
+  });
+  const getAnchor = useCallback(() => {
+    const value = anchorRef.current;
+    return typeof value === "function" ? value() : value;
+  }, []);
+  const [pos, setPos] = useState<{ top: number; left: number; width: number; height: number; up: boolean } | null>(null);
+  const mobile = window.matchMedia("(max-width: 48rem)").matches;
+  usePopoverFocus(ref, onClose, getAnchor);
   useLayoutEffect(() => {
-    const el = ref.current;
-    const anchorEl = typeof anchor === "function" ? anchor() : anchor;
-    if (!el || mobile) return;
-    const w = Math.min(width, window.innerWidth - 16);
-    el.style.width = `${w}px`;
-    if (!anchorEl) {
-      el.style.top = "64px";
-      el.style.left = `${Math.max(8, (window.innerWidth - w) / 2)}px`;
-      return;
-    }
-    const rect = anchorEl.getBoundingClientRect();
-    const left = align === "right" ? Math.max(8, rect.right - w) : Math.min(rect.left, window.innerWidth - w - 8);
-    // Open upwards when the popover would run off the bottom of the viewport (e.g. sidebar "New" button).
-    const height = el.offsetHeight;
-    const below = rect.bottom + 6;
-    el.style.top = `${below + height > window.innerHeight - 8 && rect.top - height - 6 > 8 ? rect.top - height - 6 : below}px`;
-    el.style.left = `${Math.max(8, left)}px`;
-  }, [anchor, align, width, mobile]);
+    if (window.matchMedia("(max-width: 48rem)").matches) return;
+    const target = getAnchor();
+    const pop = ref.current;
+    if (!target || !pop) return;
+    const rect = target.getBoundingClientRect();
+    const popRect = pop.getBoundingClientRect();
+    const below = rect.bottom + 4;
+    const up = below + popRect.height > window.innerHeight - 8 && rect.top - popRect.height - 4 > 8;
+    setPos({ top: rect.top, left: rect.left, width: rect.width, height: rect.height, up });
+  }, [getAnchor, align, wide]);
+  const classes = ["gambol-popover", align === "right" ? "gambol-popover-end" : "", wide ? "gambol-popover-wide" : "", pos?.up ? "gambol-popover-up" : ""]
+    .filter(Boolean)
+    .join(" ");
   return createPortal(
-    <div className="fixed inset-0 z-[60]">
-      <div className={`absolute inset-0 ${mobile ? "bg-black/40" : ""}`} onClick={onClose} aria-hidden="true" />
+    <>
+      <div className="pb-popover-scrim" onClick={onClose} aria-hidden="true" />
       <div
-        ref={ref}
-        role="dialog"
-        aria-label={label}
-        tabIndex={-1}
-        style={mobile ? undefined : { top: 64, width }}
-        className={
-          mobile
-            ? "pb-anim-up pb-safe-bottom pb-scroll absolute inset-x-0 bottom-0 max-h-[80vh] rounded-t-2xl bg-surface shadow-pop"
-            : "pb-anim-fade pb-scroll absolute max-h-[75vh] rounded-xl border border-line bg-surface shadow-pop"
-        }
+        className="gambol-anchor pb-popover-anchor"
+        style={mobile ? undefined : pos ? { position: "fixed", top: pos.top, left: pos.left, width: pos.width, height: pos.height } : { position: "fixed", top: 0, left: 0, visibility: "hidden" }}
       >
-        {mobile && <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-surface-3" aria-hidden="true" />}
-        {children}
+        <div ref={ref} className={classes} role="dialog" aria-label={label} tabIndex={-1}>
+          <span className="gambol-sheet-handle" />
+          {children}
+        </div>
       </div>
-    </div>,
+    </>,
     document.body,
   );
 }
@@ -207,16 +241,20 @@ export function MenuItem({
   disabled?: boolean;
 }) {
   return (
-    <button
-      type="button"
-      role="menuitem"
-      disabled={disabled}
-      onClick={onSelect}
-      className={`flex min-h-[44px] w-full items-center gap-3 px-4 text-left text-sm hover:bg-surface-2 disabled:opacity-40 ${danger ? "text-danger" : ""}`}
-    >
-      {icon && <Icon name={icon} size={18} />}
-      <span className="flex-1">{label}</span>
-      {shortcut && <kbd className="text-xs text-faint">{shortcut}</kbd>}
-    </button>
+    <li role="none">
+      <button
+        type="button"
+        role="menuitem"
+        aria-disabled={disabled || undefined}
+        onClick={() => {
+          if (!disabled) onSelect();
+        }}
+        className={`gambol-menu-item${danger ? " gambol-menu-item-danger" : ""}`}
+      >
+        {icon && <Icon name={icon} />}
+        <span>{label}</span>
+        {shortcut && <kbd>{shortcut}</kbd>}
+      </button>
+    </li>
   );
 }

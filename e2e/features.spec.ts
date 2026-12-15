@@ -70,9 +70,9 @@ test("search finds tasks by note and Quick Open jumps to a project", async ({ si
   await page.getByRole("searchbox", { name: "Search" }).blur();
   await page.locator("body").press("o");
   const quickOpen = page.getByTestId("quick-open");
-  await quickOpen.getByRole("combobox", { name: "Quick Open" }).fill(projectName.slice(0, 10));
+  await quickOpen.getByRole("combobox", { name: "Quick open" }).fill(projectName.slice(0, 10));
   await expect(quickOpen.getByRole("option").first()).toContainText(projectName);
-  await quickOpen.getByRole("combobox", { name: "Quick Open" }).press("Enter");
+  await quickOpen.getByRole("combobox", { name: "Quick open" }).press("Enter");
   await expect(page).toHaveURL(new RegExp(`/projects\\?project=${project.id}`));
   await expect(page.getByRole("heading", { level: 1, name: projectName })).toBeVisible();
 });

@@ -5,24 +5,27 @@ import { formatDuration, parseDuration, previewDate } from "../../lib/nl";
 import { Icon } from "../Icons";
 
 export function Section({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
+  const headingId = useId();
   return (
-    <section className="border-b border-line px-4 py-3">
-      <div className="mb-2 flex items-center gap-2">
-        <h3 className="pb-label flex-1">{title}</h3>
+    <section className="gambol-panel" aria-labelledby={headingId}>
+      <div className="gambol-panel-header">
+        <h3 className="gambol-section-label" id={headingId}>
+          {title}
+        </h3>
         {actions}
       </div>
-      <div className="flex flex-col gap-3">{children}</div>
+      {children}
     </section>
   );
 }
 
 export function FieldRow({ label, children, htmlFor }: { label: string; children: ReactNode; htmlFor?: string }) {
   return (
-    <div className="grid grid-cols-[88px_1fr] items-start gap-2">
-      <label htmlFor={htmlFor} className="pt-2.5 text-sm text-muted">
+    <div className="gambol-field-row">
+      <label htmlFor={htmlFor} className="gambol-field-row-label">
         {label}
       </label>
-      <div className="min-w-0">{children}</div>
+      <div className="pb-field-control">{children}</div>
     </div>
   );
 }
@@ -41,7 +44,7 @@ export function Segmented<T extends string>({
   mixed?: boolean;
 }) {
   return (
-    <div role="group" aria-label={label} className="pb-seg">
+    <div role="group" aria-label={label} className="gambol-segmented">
       {options.map((o) => (
         <button key={o.value} type="button" aria-pressed={!mixed && value === o.value} onClick={() => onChange(o.value)}>
           {o.label}
@@ -51,13 +54,13 @@ export function Segmented<T extends string>({
   );
 }
 
-/** Single-line text that commits on blur or Enter. */
+/** Text that commits on blur or Enter. */
 export function CommitInput({
   value,
   onCommit,
   label,
   placeholder,
-  className = "",
+  variant = "input",
   id,
   multiline = false,
 }: {
@@ -65,7 +68,7 @@ export function CommitInput({
   onCommit: (text: string) => void;
   label: string;
   placeholder?: string;
-  className?: string;
+  variant?: "input" | "title";
   id?: string;
   multiline?: boolean;
 }) {
@@ -86,7 +89,8 @@ export function CommitInput({
     return (
       <textarea
         {...common}
-        className={`pb-input min-h-[240px] resize-y leading-relaxed ${className}`}
+        rows={10}
+        className="gambol-input"
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Escape") (e.target as HTMLTextAreaElement).blur();
@@ -98,8 +102,7 @@ export function CommitInput({
     <textarea
       {...common}
       rows={1}
-      className={`pb-input resize-none overflow-hidden ${className}`}
-      style={{ fieldSizing: "content" } as React.CSSProperties}
+      className={variant === "title" ? "gambol-inspector-title" : "gambol-input"}
       onChange={(e) => setDraft(e.target.value.replace(/\n/g, " "))}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === "Escape") {
@@ -160,13 +163,13 @@ export function DateField({
   };
   const implied = !value && effective;
   return (
-    <div className="flex flex-col gap-1.5" data-testid={`date-field-${field}`}>
-      <div className="relative flex items-center gap-1">
+    <div className="gambol-field" data-testid={`date-field-${field}`}>
+      <div className="pb-date-row">
         <input
           id={id}
-          className={`pb-input min-w-0 flex-1 ${implied ? "italic" : ""} ${invalid ? "border-danger" : ""}`}
+          className={`gambol-input${implied ? " pb-date-implied" : ""}`}
           aria-label={label}
-          aria-invalid={invalid}
+          aria-invalid={invalid || undefined}
           placeholder={mixed ? "Multiple values" : implied ? formatDateInput(effective, settings) : "None"}
           value={text}
           onFocus={() => setDraft(display)}
@@ -184,7 +187,7 @@ export function DateField({
         />
         <button
           type="button"
-          className="pb-icon-btn shrink-0 max-md:hidden pointer-coarse:hidden"
+          className="gambol-btn gambol-btn-quiet gambol-btn-icon pb-desktop-only"
           aria-label={`Pick ${label} from calendar`}
           onClick={() => {
             const el = pickerRef.current;
@@ -196,16 +199,15 @@ export function DateField({
             }
           }}
         >
-          <Icon name="calendar" size={18} />
+          <Icon name="calendar" />
         </button>
-        {/* Touch devices: the native input itself takes the tap, since iOS ignores showPicker() on hidden inputs.
-            16 px text stops iOS zooming the page when it gains focus. */}
-        <label className="pb-icon-btn relative hidden shrink-0 max-md:inline-flex pointer-coarse:inline-flex">
-          <Icon name="calendar" size={18} />
+        {/* Touch devices: the native input itself takes the tap, since iOS ignores showPicker() on hidden inputs. */}
+        <label className="gambol-btn gambol-btn-quiet gambol-btn-icon pb-touch-only pb-picker-label">
+          <Icon name="calendar" />
           <input
             type={dateOnly ? "date" : "datetime-local"}
             aria-label={`Pick ${label} from calendar`}
-            className="absolute inset-0 h-full w-full cursor-pointer appearance-none text-base opacity-0"
+            className="pb-picker-input"
             value={picked ?? nativeValue}
             onFocus={() => setPicked(nativeValue)}
             onChange={(e) => {
@@ -224,30 +226,30 @@ export function DateField({
           type="date"
           tabIndex={-1}
           aria-hidden="true"
-          className="pointer-events-none absolute h-0 w-0 opacity-0"
+          className="pb-picker-hidden"
           value={value ? wallDayKey(toWall(value, settings.timeZone)) : ""}
           onChange={(e) => {
             if (e.target.value) onChange(withDay(value, e.target.value, field, settings));
           }}
         />
         {(value || mixed) && (
-          <button type="button" className="pb-icon-btn shrink-0" aria-label={`Clear ${label}`} onClick={() => onChange(null)}>
-            <Icon name="close" size={16} />
+          <button type="button" className="gambol-btn gambol-btn-quiet gambol-btn-icon" aria-label={`Clear ${label}`} onClick={() => onChange(null)}>
+            <Icon name="close" />
           </button>
         )}
       </div>
       {editing && text.trim() && text !== display && (
-        <p className={`text-xs ${invalid ? "text-danger" : "text-muted"}`} aria-live="polite">
+        <output className="gambol-parse" data-state={invalid ? "error" : "ok"} aria-live="polite">
           {preview ? formatDateTime(preview, settings) : "Unable to parse date"}
-        </p>
+        </output>
       )}
       {!dateOnly && (
-        <div className="flex gap-1">
+        <div className="gambol-cluster">
           {(["day", "week", "month"] as const).map((unit) => (
             <button
               key={unit}
               type="button"
-              className="min-h-[44px] min-w-[44px] rounded-md border border-line px-2 text-xs text-muted hover:bg-surface-2 md:min-h-[32px]"
+              className="gambol-btn gambol-btn-sm"
               aria-label={`${label} plus one ${unit}`}
               onClick={() => onChange(bumpDate(value, 1, unit, field, settings))}
             >
@@ -267,11 +269,11 @@ export function DurationField({ value, onChange, mixed = false }: { value: numbe
   const parsed = text.trim() ? parseDuration(text) : null;
   const invalid = draft !== null && !!text.trim() && parsed === null;
   return (
-    <div className="flex flex-col gap-1">
+    <div className="gambol-field">
       <input
-        className={`pb-input ${invalid ? "border-danger" : ""}`}
+        className="gambol-input"
         aria-label="Duration"
-        aria-invalid={invalid}
+        aria-invalid={invalid || undefined}
         placeholder={mixed ? "Multiple values" : "None"}
         value={text}
         onFocus={() => setDraft(display)}
@@ -286,7 +288,7 @@ export function DurationField({ value, onChange, mixed = false }: { value: numbe
           if (e.key === "Enter") (e.target as HTMLInputElement).blur();
         }}
       />
-      {invalid && <p className="text-xs text-danger">Unable to parse duration</p>}
+      {invalid && <span className="gambol-error">Unable to parse duration</span>}
     </div>
   );
 }
@@ -294,9 +296,9 @@ export function DurationField({ value, onChange, mixed = false }: { value: numbe
 export function ReadOnly({ label, value, settings }: { label: string; value: string | null; settings: Settings }) {
   if (!value) return null;
   return (
-    <div className="grid grid-cols-[88px_1fr] gap-2 text-sm">
-      <span className="text-muted">{label}</span>
-      <span>{formatDateTime(value, settings)}</span>
+    <div className="gambol-field-row">
+      <span className="gambol-field-row-label">{label}</span>
+      <span className="gambol-field-row-value">{formatDateTime(value, settings)}</span>
     </div>
   );
 }

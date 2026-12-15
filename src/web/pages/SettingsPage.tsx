@@ -20,22 +20,26 @@ const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frida
 
 function Card({ title, children, description }: { title: string; children: ReactNode; description?: string }) {
   return (
-    <section className="rounded-2xl border border-line bg-surface p-4" aria-labelledby={`pb-${title}`}>
-      <h2 id={`pb-${title}`} className="text-base font-semibold">
-        {title}
-      </h2>
-      {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
-      <div className="mt-3 flex flex-col gap-3">{children}</div>
+    <section className="gambol-card" aria-labelledby={`pb-settings-${title}`}>
+      <div className="gambol-card-header">
+        <h2 className="gambol-card-title" id={`pb-settings-${title}`}>
+          {title}
+        </h2>
+        {description && <p>{description}</p>}
+      </div>
+      <div className="gambol-card-body">{children}</div>
     </section>
   );
 }
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
   return (
-    <label className="grid items-center gap-1 sm:grid-cols-[200px_1fr]">
-      <span className="text-sm text-muted">{label}</span>
-      {children}
-    </label>
+    <div className="gambol-field-row">
+      <label className="gambol-field-row-label" htmlFor={htmlFor}>
+        {label}
+      </label>
+      <div className="pb-field-control">{children}</div>
+    </div>
   );
 }
 
@@ -52,21 +56,18 @@ function GeneralSettings() {
   return (
     <Card title="General">
       <Row label="Theme">
-        <div className="pb-seg" role="group" aria-label="Theme">
+        <div className="gambol-segmented" role="group" aria-label="Theme">
           {(["system", "light", "dark"] as const).map((t) => (
             <button key={t} type="button" aria-pressed={settings.theme === t} onClick={() => save({ theme: t })}>
-              <span className="inline-flex items-center gap-1.5">
-                <Icon name={t === "system" ? "inspector" : t === "light" ? "sun" : "moon"} size={15} />
-                {t[0]?.toUpperCase()}
-                {t.slice(1)}
-              </span>
+              <Icon name={t === "system" ? "inspector" : t === "light" ? "sun" : "moon"} small />
+              {t === "system" ? "System" : t === "light" ? "Light" : "Dark"}
             </button>
           ))}
         </div>
       </Row>
-      <Row label="Time zone">
-        <div className="flex flex-col gap-1">
-          <select className="pb-input" aria-label="Time zone" value={settings.timeZone} onChange={(e) => save({ timeZone: e.target.value })}>
+      <Row label="Time zone" htmlFor="pb-settings-time-zone">
+        <div className="gambol-stack gambol-gap-sm">
+          <select id="pb-settings-time-zone" className="gambol-input" aria-label="Time zone" value={settings.timeZone} onChange={(e) => save({ timeZone: e.target.value })}>
             {zones.map((z) => (
               <option key={z} value={z}>
                 {z}
@@ -74,14 +75,20 @@ function GeneralSettings() {
             ))}
           </select>
           {settings.timeZone !== browserTimeZone() && (
-            <button type="button" className="self-start text-sm text-accent" onClick={() => save({ timeZone: browserTimeZone() })}>
+            <button type="button" className="gambol-btn gambol-btn-link pb-self-start" onClick={() => save({ timeZone: browserTimeZone() })}>
               Use this device’s time zone ({browserTimeZone()})
             </button>
           )}
         </div>
       </Row>
-      <Row label="Date format">
-        <select className="pb-input" aria-label="Date format" value={settings.dateFormat} onChange={(e) => save({ dateFormat: e.target.value as Settings["dateFormat"] })}>
+      <Row label="Date format" htmlFor="pb-settings-date-format">
+        <select
+          id="pb-settings-date-format"
+          className="gambol-input"
+          aria-label="Date format"
+          value={settings.dateFormat}
+          onChange={(e) => save({ dateFormat: e.target.value as Settings["dateFormat"] })}
+        >
           {(["MM/dd/yyyy", "dd/MM/yyyy", "yyyy/MM/dd", "yyyy-MM-dd"] as const).map((f) => (
             <option key={f} value={f}>
               {f}
@@ -89,8 +96,14 @@ function GeneralSettings() {
           ))}
         </select>
       </Row>
-      <Row label="Start of week">
-        <select className="pb-input" aria-label="Start of week" value={settings.firstWeekday} onChange={(e) => save({ firstWeekday: Number(e.target.value) })}>
+      <Row label="Start of week" htmlFor="pb-settings-week-start">
+        <select
+          id="pb-settings-week-start"
+          className="gambol-input"
+          aria-label="Start of week"
+          value={settings.firstWeekday}
+          onChange={(e) => save({ firstWeekday: Number(e.target.value) })}
+        >
           {WEEKDAYS.map((d, i) => (
             <option key={d} value={i + 1}>
               {d}
@@ -99,7 +112,7 @@ function GeneralSettings() {
         </select>
       </Row>
       <Row label="Time format">
-        <div className="pb-seg" role="group" aria-label="Time format">
+        <div className="gambol-segmented" role="group" aria-label="Time format">
           <button type="button" aria-pressed={!settings.use24HourTime} onClick={() => save({ use24HourTime: false })}>
             12-hour
           </button>
@@ -108,17 +121,44 @@ function GeneralSettings() {
           </button>
         </div>
       </Row>
-      <Row label="Default defer time">
-        <input type="time" className="pb-input w-auto" aria-label="Default defer time" value={settings.defaultDeferTime} onChange={(e) => e.target.value && save({ defaultDeferTime: e.target.value })} />
+      <Row label="Default defer time" htmlFor="pb-settings-defer-time">
+        <input
+          id="pb-settings-defer-time"
+          type="time"
+          className="gambol-input pb-input-auto"
+          aria-label="Default defer time"
+          value={settings.defaultDeferTime}
+          onChange={(e) => e.target.value && save({ defaultDeferTime: e.target.value })}
+        />
       </Row>
-      <Row label="Default due time">
-        <input type="time" className="pb-input w-auto" aria-label="Default due time" value={settings.defaultDueTime} onChange={(e) => e.target.value && save({ defaultDueTime: e.target.value })} />
+      <Row label="Default due time" htmlFor="pb-settings-due-time">
+        <input
+          id="pb-settings-due-time"
+          type="time"
+          className="gambol-input pb-input-auto"
+          aria-label="Default due time"
+          value={settings.defaultDueTime}
+          onChange={(e) => e.target.value && save({ defaultDueTime: e.target.value })}
+        />
       </Row>
-      <Row label="Default planned time">
-        <input type="time" className="pb-input w-auto" aria-label="Default planned time" value={settings.defaultPlannedTime} onChange={(e) => e.target.value && save({ defaultPlannedTime: e.target.value })} />
+      <Row label="Default planned time" htmlFor="pb-settings-planned-time">
+        <input
+          id="pb-settings-planned-time"
+          type="time"
+          className="gambol-input pb-input-auto"
+          aria-label="Default planned time"
+          value={settings.defaultPlannedTime}
+          onChange={(e) => e.target.value && save({ defaultPlannedTime: e.target.value })}
+        />
       </Row>
-      <Row label="Due soon">
-        <select className="pb-input" aria-label="Due soon" value={settings.dueSoonSeconds} onChange={(e) => save({ dueSoonSeconds: Number(e.target.value) })}>
+      <Row label="Due soon" htmlFor="pb-settings-due-soon">
+        <select
+          id="pb-settings-due-soon"
+          className="gambol-input"
+          aria-label="Due soon"
+          value={settings.dueSoonSeconds}
+          onChange={(e) => save({ dueSoonSeconds: Number(e.target.value) })}
+        >
           {DUE_SOON.map(([v, l]) => (
             <option key={v} value={v}>
               {l}
@@ -126,8 +166,14 @@ function GeneralSettings() {
           ))}
         </select>
       </Row>
-      <Row label="Forecast tag">
-        <select className="pb-input" aria-label="Forecast tag" value={settings.forecastTagId ?? ""} onChange={(e) => save({ forecastTagId: e.target.value || null })}>
+      <Row label="Forecast tag" htmlFor="pb-settings-forecast-tag">
+        <select
+          id="pb-settings-forecast-tag"
+          className="gambol-input"
+          aria-label="Forecast tag"
+          value={settings.forecastTagId ?? ""}
+          onChange={(e) => save({ forecastTagId: e.target.value || null })}
+        >
           <option value="">None</option>
           {tags.map((t) => (
             <option key={t.id} value={t.id}>
@@ -136,32 +182,33 @@ function GeneralSettings() {
           ))}
         </select>
       </Row>
-      <button type="button" className="pb-btn self-start" onClick={() => setConfirm(true)}>
-        Restore Defaults
+      <button type="button" className="gambol-btn gambol-btn-danger-quiet pb-self-start" onClick={() => setConfirm(true)}>
+        Restore defaults
       </button>
       {confirm && (
         <Dialog
           title="Restore default settings?"
+          role="alertdialog"
           onClose={() => setConfirm(false)}
           footer={
             <>
-              <button type="button" className="pb-btn" onClick={() => setConfirm(false)}>
+              <button type="button" className="gambol-btn" onClick={() => setConfirm(false)}>
                 Cancel
               </button>
               <button
                 type="button"
-                className="pb-btn pb-btn-primary"
+                className="gambol-btn gambol-btn-danger"
                 onClick={() => {
                   setConfirm(false);
                   void actions.resetSettings();
                 }}
               >
-                Restore
+                Restore defaults
               </button>
             </>
           }
         >
-          <p className="p-4 text-sm">Date format, week start, time format, default times, due soon, theme and forecast tag return to their defaults. The time zone is kept.</p>
+          <p>Date format, week start, time format, default times, due soon, theme and forecast tag return to their defaults. The time zone is kept.</p>
         </Dialog>
       )}
     </Card>
@@ -174,38 +221,40 @@ function ImportPanel() {
   return (
     <Card title="Import" description="Imports replace all data and run from the CLI or the API (prana-bindu import <path|url>).">
       {isPending ? (
-        <p className="text-sm text-muted">Loading…</p>
+        <p className="gambol-muted">Loading…</p>
       ) : !run ? (
-        <p className="text-sm text-muted">No import has been run.</p>
+        <p className="gambol-muted">No import has been run.</p>
       ) : (
-        <div className="flex flex-col gap-2 text-sm" data-testid="import-run">
+        <div className="gambol-stack" data-testid="import-run">
           <p>
-            <span className="text-muted">Last import:</span> {formatDateTime(run.importedAt, settings)}
+            <span className="gambol-muted">Last import:</span> {formatDateTime(run.importedAt, settings)}
           </p>
-          <p className="break-all">
-            <span className="text-muted">Source:</span> {run.source}
+          <p className="pb-break">
+            <span className="gambol-muted">Source:</span> {run.source}
           </p>
           {run.appVersion && (
             <p>
-              <span className="text-muted">OmniFocus version:</span> {run.appVersion}
+              <span className="gambol-muted">OmniFocus version:</span> {run.appVersion}
             </p>
           )}
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3">
+          <dl className="gambol-stats">
             {Object.entries(run.counts).map(([k, v]) => (
-              <div key={k} className="flex justify-between gap-2 rounded-md bg-surface-2 px-2 py-1">
-                <dt className="text-muted">{k}</dt>
-                <dd className="tabular-nums">{v}</dd>
+              <div key={k}>
+                <dt>{k}</dt>
+                <dd>{v}</dd>
               </div>
             ))}
           </dl>
           {run.warnings.length > 0 && (
-            <details>
-              <summary className="cursor-pointer text-warn">{run.warnings.length} warnings</summary>
-              <ul className="pb-scroll mt-1 max-h-48 list-disc pl-5 text-xs text-muted">
-                {run.warnings.map((w, i) => (
-                  <li key={i}>{w}</li>
-                ))}
-              </ul>
+            <details className="gambol-details gambol-details-warning">
+              <summary>{run.warnings.length} warnings</summary>
+              <div className="gambol-details-body">
+                <ul>
+                  {run.warnings.map((w, i) => (
+                    <li key={i}>{w}</li>
+                  ))}
+                </ul>
+              </div>
             </details>
           )}
         </div>
@@ -217,7 +266,7 @@ function ImportPanel() {
 export function SettingsPage() {
   return (
     <Workspace title="Settings" icon="gear" inspector={false} canCleanUp={false} canCreate={false} canReorder={false}>
-      <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4 pb-24">
+      <div className="gambol-page gambol-page-narrow">
         <GeneralSettings />
         <ImportPanel />
       </div>

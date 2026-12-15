@@ -5,7 +5,7 @@ type Filter = NonNullable<ViewOptions["filter"]>;
 type Grouping = NonNullable<ViewOptions["grouping"]>;
 
 const FILTERS: Array<{ value: Filter; label: string; hint: string }> = [
-  { value: "next", label: "First Available", hint: "The first available action in each project" },
+  { value: "next", label: "First available", hint: "The first available action in each project" },
   { value: "available", label: "Available", hint: "Items not blocked, deferred, or on hold" },
   { value: "remaining", label: "Remaining", hint: "Items not completed or dropped" },
   { value: "all", label: "Everything", hint: "Including completed and dropped items" },
@@ -14,26 +14,26 @@ const FILTERS: Array<{ value: Filter; label: string; hint: string }> = [
 const FLAGGED_GROUPS: Array<{ value: Grouping; label: string }> = [
   { value: "none", label: "Ungrouped" },
   { value: "tag", label: "Tag" },
-  { value: "tagsCombined", label: "Tags (Combined)" },
+  { value: "tagsCombined", label: "Tags (combined)" },
   { value: "project", label: "Project" },
-  { value: "due", label: "Due Date" },
-  { value: "planned", label: "Planned Date" },
-  { value: "defer", label: "Defer Date" },
-  { value: "completed", label: "Completed Date" },
-  { value: "dropped", label: "Dropped Date" },
-  { value: "added", label: "Added Date" },
-  { value: "changed", label: "Changed Date" },
+  { value: "due", label: "Due date" },
+  { value: "planned", label: "Planned date" },
+  { value: "defer", label: "Defer date" },
+  { value: "completed", label: "Completed date" },
+  { value: "dropped", label: "Dropped date" },
+  { value: "added", label: "Added date" },
+  { value: "changed", label: "Changed date" },
 ];
 
 export const DEFAULT_FILTER: Record<string, Filter> = { inbox: "remaining", flagged: "available", projects: "remaining", tags: "available" };
 
 function Check({ label, checked, onChange, hint }: { label: string; checked: boolean; onChange: (v: boolean) => void; hint?: string }) {
   return (
-    <label className="flex min-h-[44px] items-start gap-3 py-1.5">
-      <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--accent)]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      <span className="text-sm">
+    <label className="gambol-check">
+      <input type="checkbox" className="gambol-checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>
         {label}
-        {hint && <span className="block text-xs text-muted">{hint}</span>}
+        {hint && <span className="gambol-hint">{hint}</span>}
       </span>
     </label>
   );
@@ -53,19 +53,26 @@ export function ViewOptionsPanel({ perspective }: { perspective: Perspective }) 
     const f = vo.forecast ?? {};
     const set = (patch: Partial<NonNullable<ViewOptions["forecast"]>>) => save({ forecast: { ...f, ...patch } });
     return (
-      <div className="flex flex-col gap-1 p-4" data-testid="view-options">
-        <h3 className="pb-label">In Forecast, include</h3>
-        <Check label="Items on planned dates" checked={f.includePlanned ?? true} onChange={(v) => set({ includePlanned: v })} />
-        <Check label="Items on defer dates" checked={f.includeDefer ?? false} onChange={(v) => set({ includeDefer: v })} />
-        <Check label="Items on notification date" checked={f.includeNotification ?? false} onChange={(v) => set({ includeNotification: v })} />
-        <Check label="On hold projects" checked={f.includeOnHold ?? false} onChange={(v) => set({ includeOnHold: v })} />
-        <h3 className="pb-label mt-2">Today includes</h3>
-        <Check label="Flagged items" checked={f.todayIncludesFlagged ?? false} onChange={(v) => set({ todayIncludesFlagged: v })} />
-        <Check label="Items tagged with the Forecast tag" checked={f.todayIncludesTag ?? true} onChange={(v) => set({ todayIncludesTag: v })} />
-        <label className="flex flex-col gap-1 py-1 text-sm">
-          <span className="text-muted">Forecast tag</span>
+      <div className="gambol-stack" data-testid="view-options">
+        <fieldset className="gambol-fieldset">
+          <legend className="gambol-section-label">In forecast, include</legend>
+          <Check label="Items on planned dates" checked={f.includePlanned ?? true} onChange={(v) => set({ includePlanned: v })} />
+          <Check label="Items on defer dates" checked={f.includeDefer ?? false} onChange={(v) => set({ includeDefer: v })} />
+          <Check label="Items on notification date" checked={f.includeNotification ?? false} onChange={(v) => set({ includeNotification: v })} />
+          <Check label="On hold projects" checked={f.includeOnHold ?? false} onChange={(v) => set({ includeOnHold: v })} />
+        </fieldset>
+        <fieldset className="gambol-fieldset">
+          <legend className="gambol-section-label">Today includes</legend>
+          <Check label="Flagged items" checked={f.todayIncludesFlagged ?? false} onChange={(v) => set({ todayIncludesFlagged: v })} />
+          <Check label="Items tagged with the forecast tag" checked={f.todayIncludesTag ?? true} onChange={(v) => set({ todayIncludesTag: v })} />
+        </fieldset>
+        <div className="gambol-field">
+          <label className="gambol-label" htmlFor="pb-view-forecast-tag">
+            Forecast tag
+          </label>
           <select
-            className="pb-input"
+            id="pb-view-forecast-tag"
+            className="gambol-input"
             value={settings.forecastTagId ?? ""}
             aria-label="Forecast tag"
             onChange={(e) => void actions.patchSettings({ forecastTagId: e.target.value || null })}
@@ -77,15 +84,17 @@ export function ViewOptionsPanel({ perspective }: { perspective: Perspective }) 
               </option>
             ))}
           </select>
-        </label>
-        <h3 className="pb-label mt-2">Structure</h3>
-        <div className="pb-seg" role="group" aria-label="Structure">
-          <button type="button" aria-pressed={!f.organized} onClick={() => set({ organized: false })}>
-            Flexible
-          </button>
-          <button type="button" aria-pressed={!!f.organized} onClick={() => set({ organized: true })}>
-            Organized
-          </button>
+        </div>
+        <div className="gambol-field">
+          <span className="gambol-label">Structure</span>
+          <div className="gambol-segmented" role="group" aria-label="Structure">
+            <button type="button" aria-pressed={!f.organized} onClick={() => set({ organized: false })}>
+              Flexible
+            </button>
+            <button type="button" aria-pressed={!!f.organized} onClick={() => set({ organized: true })}>
+              Organized
+            </button>
+          </div>
         </div>
         <Check label="Preserve hierarchy" checked={f.preserveHierarchy ?? false} onChange={(v) => set({ preserveHierarchy: v })} />
         <Check label="Keep sorted" checked={f.keepSorted ?? true} onChange={(v) => set({ keepSorted: v })} />
@@ -94,38 +103,46 @@ export function ViewOptionsPanel({ perspective }: { perspective: Perspective }) 
   }
 
   return (
-    <div className="flex flex-col gap-1 p-4" data-testid="view-options">
-      <h3 className="pb-label mb-1">Filter</h3>
-      <div role="radiogroup" aria-label="Filter" className="flex flex-col">
+    <div className="gambol-stack" data-testid="view-options">
+      <fieldset className="gambol-fieldset">
+        <legend className="gambol-section-label">Filter</legend>
         {filters.map((f) => (
-          <label key={f.value} className="flex min-h-[44px] items-start gap-3 py-1.5">
-            <input type="radio" name="pb-filter" className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--accent)]" checked={filter === f.value} onChange={() => save({ filter: f.value })} />
-            <span className="text-sm">
+          <label key={f.value} className="gambol-check">
+            <input type="radio" name="pb-filter" className="gambol-radio" checked={filter === f.value} onChange={() => save({ filter: f.value })} />
+            <span>
               {f.label}
-              <span className="block text-xs text-muted">{id === "inbox" && f.value === "available" ? "Items not blocked or deferred" : f.hint}</span>
+              <span className="gambol-hint">{id === "inbox" && f.value === "available" ? "Items not blocked or deferred" : f.hint}</span>
             </span>
           </label>
         ))}
-      </div>
+      </fieldset>
       {id === "projects" && (
-        <>
-          <h3 className="pb-label mt-2">Structure</h3>
-          <Check label="Show Inbox" checked={vo.showInbox ?? false} onChange={(v) => save({ showInbox: v })} />
+        <fieldset className="gambol-fieldset">
+          <legend className="gambol-section-label">Structure</legend>
+          <Check label="Show inbox" checked={vo.showInbox ?? false} onChange={(v) => save({ showInbox: v })} />
           <Check label="Show folders in outline" checked={vo.showFolders ?? false} onChange={(v) => save({ showFolders: v })} />
-        </>
+        </fieldset>
       )}
       {id === "tags" && <Check label="Sort by due date and flagged" checked={vo.sortByDueAndFlagged ?? false} onChange={(v) => save({ sortByDueAndFlagged: v })} />}
       {id === "flagged" && (
-        <label className="mt-2 flex flex-col gap-1">
-          <span className="pb-label">Group actions by</span>
-          <select className="pb-input" aria-label="Group actions by" value={vo.grouping ?? "none"} onChange={(e) => save({ grouping: e.target.value as Grouping })}>
+        <div className="gambol-field">
+          <label className="gambol-label" htmlFor="pb-view-grouping">
+            Group actions by
+          </label>
+          <select
+            id="pb-view-grouping"
+            className="gambol-input"
+            aria-label="Group actions by"
+            value={vo.grouping ?? "none"}
+            onChange={(e) => save({ grouping: e.target.value as Grouping })}
+          >
             {FLAGGED_GROUPS.map((g) => (
               <option key={g.value} value={g.value}>
                 {g.label}
               </option>
             ))}
           </select>
-        </label>
+        </div>
       )}
     </div>
   );

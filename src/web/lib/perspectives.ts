@@ -12,16 +12,54 @@ export const BUILTIN_ICONS: Record<string, string> = {
   search: "search",
 };
 
+/** Gambol's eight category colours, using the light-theme hex values stored by the API. */
+export const CATEGORY_HEXES = ["#af5a48", "#af7928", "#78750a", "#40935e", "#007f82", "#4f87c7", "#7e65b0", "#bb6a95"] as const;
+
+/** The Gambol token for a 1-based category number. */
+export function categoryToken(category: number): string {
+  return `var(--color-category-${category})`;
+}
+
+const FALLBACK_CATEGORY = 6;
+
+function rgbOf(color: string): [number, number, number] | null {
+  const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
+  if (!match?.[1]) return null;
+  const hex = match[1].length === 3 ? [...match[1]].map((c) => `${c}${c}`).join("") : match[1];
+  return [Number.parseInt(hex.slice(0, 2), 16), Number.parseInt(hex.slice(2, 4), 16), Number.parseInt(hex.slice(4, 6), 16)];
+}
+
+/** The 1-based Gambol category nearest a stored CSS colour; unrecognised values use the accent category. */
+export function categoryOfColor(color: string | null | undefined): number {
+  if (!color) return FALLBACK_CATEGORY;
+  const token = /^var\(--color-category-([1-8])\)$/.exec(color.trim());
+  if (token?.[1]) return Number(token[1]);
+  const rgb = rgbOf(color);
+  if (!rgb) return FALLBACK_CATEGORY;
+  let best = FALLBACK_CATEGORY;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  CATEGORY_HEXES.forEach((hex, index) => {
+    const other = rgbOf(hex);
+    if (!other) return;
+    const distance = (rgb[0] - other[0]) ** 2 + (rgb[1] - other[1]) ** 2 + (rgb[2] - other[2]) ** 2;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = index + 1;
+    }
+  });
+  return best;
+}
+
 export const BUILTIN_COLORS: Record<string, string> = {
-  inbox: "#4a7fb5",
-  projects: "#3f8a6b",
-  tags: "#8a5cb8",
-  forecast: "#c4372f",
-  flagged: "#e08a12",
-  review: "#4f6fd1",
-  completed: "#5f7a46",
-  changed: "#7a6a52",
-  search: "#56707d",
+  inbox: "#4f87c7",
+  projects: "#40935e",
+  tags: "#7e65b0",
+  forecast: "#af5a48",
+  flagged: "#af7928",
+  review: "#4f87c7",
+  completed: "#40935e",
+  changed: "#af7928",
+  search: "#007f82",
 };
 
 export function perspectivePath(p: Pick<Perspective, "id" | "builtin">): string {
@@ -33,7 +71,7 @@ export function perspectiveIcon(p: Pick<Perspective, "id" | "builtin" | "icon">)
 }
 
 export function perspectiveColor(p: Pick<Perspective, "id" | "builtin" | "color">): string {
-  return p.color ?? BUILTIN_COLORS[p.id] ?? "var(--accent)";
+  return categoryToken(categoryOfColor(p.color ?? BUILTIN_COLORS[p.id]));
 }
 
 /** Perspective id for the current pathname, or null (settings, editor, auth pages). */

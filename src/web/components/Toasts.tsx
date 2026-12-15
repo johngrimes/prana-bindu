@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { createStore, useStore } from "../lib/store";
 import { Icon } from "./Icons";
 
@@ -5,6 +6,7 @@ export interface Toast {
   id: number;
   message: string;
   kind: "info" | "error";
+  durationMs: number;
   action?: { label: string; run: () => void };
 }
 
@@ -17,9 +19,9 @@ export function dismissToast(id: number): void {
 
 export function toast(message: string, options: { kind?: Toast["kind"]; action?: Toast["action"]; durationMs?: number } = {}): number {
   const id = nextId++;
-  const entry: Toast = { id, message, kind: options.kind ?? "info", action: options.action };
+  const kind = options.kind ?? "info";
+  const entry: Toast = { id, message, kind, durationMs: options.durationMs ?? (kind === "error" ? 7000 : 5000), action: options.action };
   toastStore.set((s) => ({ toasts: [...s.toasts.slice(-3), entry] }));
-  window.setTimeout(() => dismissToast(id), options.durationMs ?? (entry.kind === "error" ? 7000 : 5000));
   return id;
 }
 
@@ -28,39 +30,62 @@ export function toastError(error: unknown): void {
   toast(message, { kind: "error" });
 }
 
+/** One toast, whose dismissal timer pauses while hovered or focused. */
+function ToastItem({ entry }: { entry: Toast }) {
+  const [paused, setPaused] = useState(false);
+  const remaining = useRef(entry.durationMs);
+  const started = useRef(0);
+
+  useEffect(() => {
+    if (paused) return;
+    started.current = Date.now();
+    const timeout = window.setTimeout(() => {
+      remaining.current = 0;
+      dismissToast(entry.id);
+    }, remaining.current);
+    return () => {
+      window.clearTimeout(timeout);
+      remaining.current = Math.max(0, remaining.current - (Date.now() - started.current));
+    };
+  }, [paused, entry.id]);
+
+  return (
+    <div
+      data-testid="toast"
+      className={`gambol-toast${entry.kind === "error" ? " gambol-toast-danger" : ""}`}
+      onPointerEnter={() => setPaused(true)}
+      onPointerLeave={() => setPaused(false)}
+      onFocusCapture={() => setPaused(true)}
+      onBlurCapture={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPaused(false);
+      }}
+    >
+      <span className="gambol-toast-text">{entry.message}</span>
+      {entry.action && (
+        <button
+          type="button"
+          className="gambol-toast-action"
+          onClick={() => {
+            entry.action?.run();
+            dismissToast(entry.id);
+          }}
+        >
+          {entry.action.label}
+        </button>
+      )}
+      <button type="button" className="gambol-toast-dismiss" aria-label="Dismiss" onClick={() => dismissToast(entry.id)}>
+        <Icon name="close" small />
+      </button>
+    </div>
+  );
+}
+
 export function Toasts() {
   const toasts = useStore(toastStore, (s) => s.toasts);
   return (
-    <div
-      className="pointer-events-none fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-[80] flex flex-col items-center gap-2 px-3 md:bottom-6"
-      aria-live="polite"
-      role="status"
-    >
+    <div className="gambol-toasts" role="status" aria-live="polite">
       {toasts.map((t) => (
-        <div
-          key={t.id}
-          data-testid="toast"
-          className={`pb-anim-up pointer-events-auto flex max-w-md items-center gap-3 rounded-xl px-4 py-2.5 text-sm shadow-pop ${
-            t.kind === "error" ? "bg-danger text-white" : "bg-fg text-bg"
-          }`}
-        >
-          <span className="min-w-0 flex-1">{t.message}</span>
-          {t.action && (
-            <button
-              type="button"
-              className="min-h-[44px] min-w-[44px] rounded-md px-2 font-semibold underline-offset-2 hover:underline"
-              onClick={() => {
-                t.action?.run();
-                dismissToast(t.id);
-              }}
-            >
-              {t.action.label}
-            </button>
-          )}
-          <button type="button" aria-label="Dismiss" className="-mr-2 flex min-h-[44px] min-w-[44px] items-center justify-center opacity-70" onClick={() => dismissToast(t.id)}>
-            <Icon name="close" size={16} />
-          </button>
-        </div>
+        <ToastItem key={t.id} entry={t} />
       ))}
     </div>
   );

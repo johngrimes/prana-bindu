@@ -100,7 +100,7 @@ test("Quick Entry, sidebar creation and settings show at once", async ({ signedI
   await expect(page.getByRole("heading", { level: 1, name: "Inbox" })).toBeVisible();
   const writes = await holdWrites(page);
 
-  await page.getByRole("button", { name: "Quick Entry" }).first().click();
+  await page.getByRole("button", { name: "Quick entry" }).first().click();
   const dialog = page.getByTestId("quick-entry");
   await dialog.getByLabel("Title").fill(quick);
   await dialog.getByRole("button", { name: "Save" }).click();
@@ -114,8 +114,8 @@ test("Quick Entry, sidebar creation and settings show at once", async ({ signedI
 
   const moreWrites = await holdWrites(page);
   await page.getByRole("button", { name: "New", exact: true }).click();
-  await page.getByRole("menuitem", { name: "New Folder" }).click();
-  const rename = page.getByRole("textbox", { name: "Rename Untitled Folder" });
+  await page.getByRole("menuitem", { name: "New folder" }).click();
+  const rename = page.getByRole("textbox", { name: "Rename Untitled folder" });
   await expect(rename).toBeVisible(INSTANT);
   await rename.fill(folderName);
   await rename.press("Enter");
@@ -183,8 +183,8 @@ test("network failures retry, show Saving… while stalled, and apply once", asy
     return route.continue();
   });
 
-  await page.getByRole("button", { name: "New Tag" }).click();
-  const rename = page.getByRole("textbox", { name: "Rename Untitled Tag" });
+  await page.getByRole("button", { name: "New tag" }).click();
+  const rename = page.getByRole("textbox", { name: "Rename Untitled tag" });
   await expect(rename).toBeVisible(INSTANT);
   await rename.fill(tagName);
   await rename.press("Enter");
@@ -205,7 +205,7 @@ test("a Clean Up that files nothing away is not an undo step", async ({ signedIn
 
   await page.getByRole("button", { name: `Flag ${flagged}`, exact: true }).click();
   await circle(page, done).click();
-  await page.getByRole("button", { name: "Clean Up" }).click();
+  await page.getByRole("button", { name: "Clean up" }).click();
   await expect(row(page, done)).toBeHidden();
   await expect(page.getByRole("button", { name: "Undo Complete" })).toBeVisible();
 
@@ -224,7 +224,7 @@ test("Clean Up right after completing, before it is saved, still clears the row"
   await expect(row(page, title)).toBeVisible();
   const writes = await holdWrites(page);
   await circle(page, title).click();
-  await page.getByRole("button", { name: "Clean Up" }).click();
+  await page.getByRole("button", { name: "Clean up" }).click();
   await writes.release();
   await expect(row(page, title)).toBeHidden();
   await page.waitForTimeout(500);
@@ -239,8 +239,8 @@ test("undoing a Clean Up that filed nothing away, before it is saved, undoes not
   await expect.poll(async () => (await api.get<Task>(`/tasks/${task.id}`)).completed).not.toBeNull();
 
   const writes = await holdWrites(page);
-  await page.getByRole("button", { name: "Clean Up" }).click();
-  await page.getByRole("button", { name: "Undo Clean Up" }).click();
+  await page.getByRole("button", { name: "Clean up" }).click();
+  await page.getByRole("button", { name: "Undo Clean up" }).click();
   await writes.release();
   await expect(page.getByRole("button", { name: "Undo Complete" })).toBeVisible();
   await page.waitForTimeout(500);
@@ -294,7 +294,7 @@ test("a new project opens as a project in the inspector before it is saved", asy
   await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
   const writes = await holdWrites(page);
   await page.getByRole("button", { name: "New", exact: true }).click();
-  await page.getByRole("menuitem", { name: "New Sequential Project" }).click();
+  await page.getByRole("menuitem", { name: "New sequential project" }).click();
   const inspector = page.getByTestId("inspector");
   await expect(inspector.getByLabel("Folder")).toBeVisible(INSTANT);
   await expect(inspector.getByRole("button", { name: "Clear project" })).toHaveCount(0);
@@ -330,7 +330,7 @@ test("a new project's name typed while it is being saved is kept whole", async (
     await route.fallback();
   });
   await page.getByRole("button", { name: "New", exact: true }).click();
-  await page.getByRole("menuitem", { name: "New Parallel Project" }).click();
+  await page.getByRole("menuitem", { name: "New parallel project" }).click();
   const editor = page.getByTestId("row-title-input");
   await expect(editor).toBeFocused();
   await page.keyboard.type(name, { delay: 40 });
@@ -354,7 +354,7 @@ test("undo after a change made elsewhere undoes that change, not this tab's", as
   expect((await api.get<Task>(`/tasks/${a.id}`)).completed).not.toBeNull();
   await expect(page.getByTestId("toast").filter({ hasText: "Undid Edit Action" })).toBeVisible();
   await expect(circle(page, mine)).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByRole("button", { name: /^Redo/ })).toHaveAttribute("aria-label", "Redo Edit Action");
+  await expect(page.getByRole("button", { name: /^Redo/ })).toHaveAttribute("aria-label", "Redo Edit action");
 });
 
 test("undoing twice after saved changes shows both at once", async ({ signedIn: page, api }) => {
@@ -369,7 +369,7 @@ test("undoing twice after saved changes shows both at once", async ({ signedIn: 
   await page.waitForTimeout(500);
 
   const writes = await holdWrites(page);
-  await page.getByRole("button", { name: "Undo Edit Action" }).click();
+  await page.getByRole("button", { name: "Undo Edit action" }).click();
   await expect(page.getByRole("button", { name: `Flag ${second}`, exact: true })).toBeVisible(INSTANT);
   await page.getByRole("button", { name: "Undo Complete" }).click();
   await expect(circle(page, first)).toHaveAttribute("aria-checked", "false", INSTANT);

@@ -5,12 +5,12 @@ const SECTIONS: Array<{ title: string; keys: Array<[string, string]> }> = [
   {
     title: "Global",
     keys: [
-      ["C", "Quick Entry"],
+      ["C", "Quick entry"],
       ["N", "New item in current location"],
-      ["O", "Quick Open"],
+      ["O", "Quick open"],
       ["P", "Perspectives"],
       ["V", "View options"],
-      ["K", "Clean Up"],
+      ["K", "Clean up"],
       ["S", "Refresh"],
       ["/", "Search"],
       ["Z / ⌘Z", "Undo"],
@@ -44,7 +44,7 @@ const SECTIONS: Array<{ title: string; keys: Array<[string, string]> }> = [
   {
     title: "Review",
     keys: [
-      ["⌘⇧R", "Mark Reviewed"],
+      ["⌘⇧R", "Mark reviewed"],
       ["⌘[ / ⌘]", "Previous / next project"],
     ],
   },
@@ -53,16 +53,18 @@ const SECTIONS: Array<{ title: string; keys: Array<[string, string]> }> = [
 export function ShortcutsSheet() {
   return (
     <Dialog title="Keyboard shortcuts" onClose={() => ui.set({ shortcuts: false })} wide>
-      <div className="grid gap-6 p-4 md:grid-cols-2">
+      <div className="gambol-shortcuts">
         {SECTIONS.map((s) => (
-          <section key={s.title}>
-            <h3 className="pb-label mb-2">{s.title}</h3>
-            <dl className="flex flex-col gap-1.5 text-sm">
+          <section key={s.title} className="gambol-shortcuts-group" aria-labelledby={`pb-shortcuts-${s.title}`}>
+            <h3 className="gambol-section-label" id={`pb-shortcuts-${s.title}`}>
+              {s.title}
+            </h3>
+            <dl>
               {s.keys.map(([k, label]) => (
-                <div key={k} className="flex items-center justify-between gap-3">
-                  <dt className="text-muted">{label}</dt>
+                <div key={k}>
+                  <dt>{label}</dt>
                   <dd>
-                    <kbd className="rounded-md border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-xs">{k}</kbd>
+                    <kbd>{k}</kbd>
                   </dd>
                 </div>
               ))}
@@ -70,7 +72,7 @@ export function ShortcutsSheet() {
           </section>
         ))}
       </div>
-      <p className="px-4 pb-4 text-xs text-muted">Single-key shortcuts are ignored while typing in a field.</p>
+      <p className="gambol-muted">Single-key shortcuts are ignored while typing in a field.</p>
     </Dialog>
   );
 }

@@ -15,7 +15,7 @@ const TYPE_ICON: Record<QuickOpenResult["type"], string> = {
   tag: "tag",
 };
 
-/** Quick Open (O): fuzzy jump to a perspective, folder, project or tag. */
+/** Quick open (O): fuzzy jump to a perspective, folder, project or tag. */
 export function QuickOpen() {
   const navigate = useNavigate();
   const [q, setQ] = useState("");
@@ -36,13 +36,13 @@ export function QuickOpen() {
   }
 
   return (
-    <Dialog title="Quick Open" onClose={close} hideTitle testId="quick-open">
-      <div className="flex items-center gap-2 border-b border-line px-4">
-        <Icon name="search" className="text-muted" />
+    <Dialog title="Quick open" onClose={close} hideTitle command testId="quick-open">
+      <div className="gambol-command-search">
+        <Icon name="search" />
         <input
-          className="min-h-[52px] flex-1 bg-transparent text-base outline-none"
-          placeholder="Perspective, Folder, Project, or Tag"
-          aria-label="Quick Open"
+          type="search"
+          placeholder="Perspective, folder, project or tag"
+          aria-label="Quick open"
           role="combobox"
           aria-expanded={results.length > 0}
           aria-controls="pb-quick-open-list"
@@ -66,25 +66,31 @@ export function QuickOpen() {
           }}
         />
       </div>
-      <ul id="pb-quick-open-list" role="listbox" aria-label="Matches" className="py-1">
+      <ul id="pb-quick-open-list" role="listbox" aria-label="Matches" className="gambol-listbox">
         {results.map((r, i) => (
           <li
             key={`${r.type}:${r.id}`}
             role="option"
             aria-selected={i === active}
-            className={`flex min-h-[44px] cursor-pointer items-center gap-3 px-4 ${i === active ? "bg-select" : ""}`}
+            id={`pb-quick-open-${i}`}
+            className="gambol-option"
             onClick={() => open(r)}
             onMouseEnter={() => setActive(i)}
           >
-            <Icon name={TYPE_ICON[r.type]} size={18} className="text-muted" />
-            <span className="flex-1 truncate">
+            <Icon name={TYPE_ICON[r.type]} />
+            <span>
               <Highlight text={r.name} ranges={r.matches} />
             </span>
-            <span className="text-xs capitalize text-faint">{r.type}</span>
+            <span className="gambol-option-meta">{r.type}</span>
           </li>
         ))}
-        {q && results.length === 0 && <li className="px-4 py-6 text-center text-sm text-muted">No matches</li>}
       </ul>
+      {q && results.length === 0 && <p className="gambol-listbox-empty" role="status">No matches</p>}
+      <div className="gambol-dialog-footer">
+        <span>
+          <kbd>↑</kbd> <kbd>↓</kbd> to move, <kbd>Enter</kbd> to open
+        </span>
+      </div>
     </Dialog>
   );
 }

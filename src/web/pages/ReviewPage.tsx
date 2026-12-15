@@ -17,12 +17,20 @@ import { clearSelection, overlayOpen, ui } from "../lib/ui";
 
 /**
  * Review perspective (docs/spec.md §3): the projects due for review in the sidebar, one project at a time
- * in the outline, and Mark Reviewed moving on to the next unreviewed project.
+ * in the outline, and Mark reviewed moving on to the next unreviewed project.
  */
 export function ReviewPage() {
   const { data: perspectives } = usePerspectives();
   const perspective = perspectives?.find((p) => p.id === "review");
-  if (!perspective) return <p className="p-8 text-center text-muted">{perspectives ? "Perspective not found." : "Loading…"}</p>;
+  if (!perspective) {
+    return (
+      <Workspace title="Review" icon="review" inspector={false} canCleanUp={false} canCreate={false} canReorder={false}>
+        <div className="gambol-empty">
+          <p className="gambol-empty-text">{perspectives ? "Perspective not found." : "Loading…"}</p>
+        </div>
+      </Workspace>
+    );
+  }
   return <ReviewView perspective={perspective} />;
 }
 
@@ -97,19 +105,24 @@ function ReviewView({ perspective }: { perspective: Perspective }) {
       sidebarTitle="Projects to review"
       contentLabel="Review outline"
       canReorder={!!nav}
-      footer={nav ? <ReviewButtons nav={nav} className="flex items-center gap-2 px-3 py-2" /> : undefined}
+      footer={nav ? <ReviewButtons nav={nav} /> : undefined}
     >
       {!items ? (
-        <p className="px-6 py-16 text-center text-muted" aria-busy="true">
-          Loading…
-        </p>
+        <div className="gambol-empty" aria-busy="true">
+          <span className="gambol-spinner" aria-hidden="true" />
+          <p className="gambol-empty-text">Loading…</p>
+        </div>
       ) : items.length === 0 ? (
-        <p className="px-6 py-16 text-center text-muted">No projects to review</p>
+        <div className="gambol-empty">
+          <p className="gambol-empty-text">No projects to review</p>
+        </div>
       ) : !nav ? (
-        <div className="flex flex-col items-center gap-2 px-6 py-16 text-center" data-testid="review-done">
-          <Icon name="check" size={32} className="text-accent" />
-          <p className="text-lg font-medium">All projects reviewed</p>
-          <p className="text-sm text-muted">Clean Up clears the reviewed projects from the list.</p>
+        <div className="gambol-empty" data-testid="review-done">
+          <div className="gambol-empty-icon">
+            <Icon name="check" />
+          </div>
+          <h3 className="gambol-empty-title">All projects reviewed</h3>
+          <p className="gambol-empty-text">Clean up clears the reviewed projects from the list.</p>
         </div>
       ) : (
         <>
@@ -121,19 +134,33 @@ function ReviewView({ perspective }: { perspective: Perspective }) {
   );
 }
 
-function ReviewButtons({ nav, className }: { nav: Nav; className: string }) {
+function ReviewButtons({ nav }: { nav: Nav }) {
   return (
-    <div className={className}>
-      <button type="button" className="pb-icon-btn" aria-label="Previous project" title="Previous project (⌘[)" disabled={!nav.prev} onClick={() => nav.prev && nav.go(nav.prev)}>
+    <>
+      <button
+        type="button"
+        className="gambol-btn gambol-btn-icon"
+        aria-label="Previous project"
+        title="Previous project (⌘[)"
+        disabled={!nav.prev}
+        onClick={() => nav.prev && nav.go(nav.prev)}
+      >
         <Icon name="arrow-up" />
       </button>
-      <button type="button" className="pb-icon-btn" aria-label="Next project" title="Next project (⌘])" disabled={!nav.next} onClick={() => nav.next && nav.go(nav.next)}>
+      <button
+        type="button"
+        className="gambol-btn gambol-btn-icon"
+        aria-label="Next project"
+        title="Next project (⌘])"
+        disabled={!nav.next}
+        onClick={() => nav.next && nav.go(nav.next)}
+      >
         <Icon name="arrow-down" />
       </button>
-      <button type="button" className="pb-btn pb-btn-primary flex-1 md:flex-none" title="Mark Reviewed (⌘⇧R)" onClick={nav.markReviewed}>
-        <Icon name="review" size={18} /> Mark Reviewed
+      <button type="button" className="gambol-btn gambol-btn-primary" title="Mark reviewed (⌘⇧R)" onClick={nav.markReviewed}>
+        <Icon name="review" /> Mark reviewed
       </button>
-    </div>
+    </>
   );
 }
 
@@ -143,25 +170,33 @@ function ReviewBar({ nav, left, total, settings }: { nav: Nav; left: number; tot
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const last = toWall(project.lastReview, settings.timeZone);
   return (
-    <div role="region" aria-label="Review" className="z-[2] flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line bg-surface px-4 py-2 text-sm md:sticky md:top-0">
+    <div role="region" aria-label="Review" className="gambol-subbar">
       <span data-testid="review-progress">
-        <strong className="tabular-nums">{left}</strong> of {total} left
+        <strong className="gambol-num">{left}</strong> of {total} left
       </span>
       {reviewed && (
-        <span className="inline-flex items-center gap-1 text-accent">
-          <Icon name="check" size={16} strokeWidth={2.4} /> Reviewed
+        <span className="gambol-badge gambol-badge-success">
+          <Icon name="check" small /> Reviewed
         </span>
       )}
-      <span className="text-muted">
+      <span className="gambol-muted">
         Last reviewed {weekdayName(weekdayOf(last))} {formatDayOnly(last, settings.dateFormat)}
       </span>
-      <button ref={scheduleBtn} type="button" className="pb-btn text-sm md:min-h-[36px]" aria-haspopup="dialog" onClick={() => setScheduleOpen(true)}>
-        <Icon name="repeat" size={16} /> Review every {formatInterval(project.reviewInterval)}
+      <button
+        ref={scheduleBtn}
+        type="button"
+        className="gambol-btn gambol-btn-sm gambol-push"
+        aria-haspopup="dialog"
+        onClick={() => setScheduleOpen(true)}
+      >
+        <Icon name="repeat" small /> Review every {formatInterval(project.reviewInterval)}
       </button>
-      <ReviewButtons nav={nav} className="ml-auto hidden items-center gap-1 md:flex" />
+      <div className="gambol-row gambol-hide-narrow">
+        <ReviewButtons nav={nav} />
+      </div>
       {scheduleOpen && (
-        <Popover anchor={() => scheduleBtn.current} onClose={() => setScheduleOpen(false)} label="Review schedule" width={340}>
-          <div className="flex flex-col gap-3 p-4">
+        <Popover anchor={() => scheduleBtn.current} onClose={() => setScheduleOpen(false)} label="Review schedule" wide>
+          <div className="gambol-stack">
             <ReviewSchedule id={project.id} project={project} settings={settings} />
           </div>
         </Popover>
@@ -177,12 +212,19 @@ function ProjectOutline({ id, name }: { id: string; name: string }) {
   // Never show the previous project's rows under this project's bar while it loads.
   if ((isPending && !contents) || isPlaceholderData) {
     return (
-      <p className="px-6 py-16 text-center text-muted" aria-busy="true">
-        Loading…
-      </p>
+      <div className="gambol-empty" aria-busy="true">
+        <span className="gambol-spinner" aria-hidden="true" />
+        <p className="gambol-empty-text">Loading…</p>
+      </div>
     );
   }
-  if (isError && !contents) return <p className="px-6 py-16 text-center text-muted">This project could not be loaded.</p>;
+  if (isError && !contents) {
+    return (
+      <div className="gambol-empty">
+        <p className="gambol-empty-text">This project could not be loaded.</p>
+      </div>
+    );
+  }
   return (
     <Outline
       groups={contents?.groups ?? []}

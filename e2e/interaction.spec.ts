@@ -77,7 +77,7 @@ test.describe("mobile", () => {
     // Undo moved from the top bar into the More menu; Clean Up took its place.
     await page.getByRole("button", { name: "More actions" }).click();
     await expect(page.getByRole("menuitem", { name: "Undo" })).toBeVisible();
-    await expect(page.getByRole("menuitem", { name: "Clean Up" })).toHaveCount(0);
+    await expect(page.getByRole("menuitem", { name: "Clean up" })).toHaveCount(0);
     await page.keyboard.press("Escape");
 
     await row(page, title).click();
@@ -107,7 +107,7 @@ test.describe("mobile", () => {
 
     // Filed into a project, the item greys out until Clean Up removes it from the inbox.
     await expect(page.locator("[data-testid=row]", { has: row(page, title) })).toHaveAttribute("data-leaving", "true");
-    await page.getByRole("banner").getByRole("button", { name: "Clean Up" }).click();
+    await page.locator("header.gambol-topbar").getByRole("button", { name: "Clean up" }).click();
     await expect(row(page, title)).toHaveCount(0);
   });
 
@@ -130,7 +130,7 @@ test.describe("mobile", () => {
     expect(gripBox.x + gripBox.width).toBeGreaterThan(rowBox.x + rowBox.width - 8);
     expect(gripBox.width).toBeGreaterThanOrEqual(44);
     // Done replaces the view actions on phones; a tap on a grip neither selects nor opens the inspector.
-    await expect(page.getByRole("banner").getByRole("button", { name: "Search" })).toHaveCount(0);
+    await expect(page.locator("header.gambol-topbar").getByRole("button", { name: "Search" })).toHaveCount(0);
     await page.touchscreen.tap(gripBox.x + gripBox.width / 2, gripBox.y + gripBox.height / 2);
     await expect(row(page, "beta")).toHaveAttribute("aria-selected", "false");
     await expect(page.getByRole("dialog", { name: "Inspector" })).toHaveCount(0);
@@ -141,9 +141,9 @@ test.describe("mobile", () => {
     await expect.poll(async () => (await page.getByTestId("row-title").allTextContents()).slice(1)).toEqual(["gamma", "alpha", "alpha child", "beta"]);
 
     await page.getByRole("button", { name: "More actions" }).click();
-    await expect(page.getByRole("menuitem", { name: "Done Reordering" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Done reordering" })).toBeVisible();
     await page.keyboard.press("Escape");
-    await page.getByRole("banner").getByRole("button", { name: "Done reordering" }).click();
+    await page.locator("header.gambol-topbar").getByRole("button", { name: "Done reordering" }).click();
     await expect(grips(page)).toHaveCount(0);
 
     // Navigating to another view ends reorder mode.
@@ -152,7 +152,7 @@ test.describe("mobile", () => {
     await expect(grips(page)).toHaveCount(4);
     await page.getByRole("navigation", { name: "Perspectives" }).last().getByRole("link", { name: "Inbox" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Inbox" })).toBeVisible();
-    await expect(page.getByRole("banner").getByRole("button", { name: "Done reordering" })).toHaveCount(0);
+    await expect(page.locator("header.gambol-topbar").getByRole("button", { name: "Done reordering" })).toHaveCount(0);
     await page.goto(`/projects?project=${project.id}`);
     await expect(row(page, "gamma")).toBeVisible();
     await expect(grips(page)).toHaveCount(0);
@@ -171,7 +171,7 @@ test.describe("mobile", () => {
     await touchDrag(page, { x, y: grip.y + grip.height / 2 }, { x, y: (await row(page, "alpha").boundingBox())!.y + 4 });
     // dispatchEvent skips actionability waits, so the click lands within milliseconds of the drop.
     await page.getByRole("button", { name: "More actions" }).dispatchEvent("click");
-    await expect(page.getByRole("menuitem", { name: "Done Reordering" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Done reordering" })).toBeVisible();
   });
 });
 
@@ -238,7 +238,7 @@ test("desktop Reorder from the app menu; Escape ends it", async ({ signedIn: pag
   await page.getByRole("button", { name: "App menu" }).click();
   await page.getByRole("menuitem", { name: "Reorder" }).click();
   await expect(grips(page)).toHaveCount(2);
-  await expect(page.getByRole("banner").getByRole("button", { name: "Done reordering" })).toBeVisible();
+  await expect(page.locator("header.gambol-topbar").getByRole("button", { name: "Done reordering" })).toBeVisible();
   // Focus returns to the App menu button; Escape still ends reorder mode.
   await page.keyboard.press("Escape");
   await expect(grips(page)).toHaveCount(0);

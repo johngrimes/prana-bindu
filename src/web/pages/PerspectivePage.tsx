@@ -71,18 +71,22 @@ function PerspectiveView({ perspective }: { perspective: Perspective }) {
       contentLabel={`${title} outline`}
     >
       {!perspective.builtin && (
-        <div className="flex justify-end border-b border-line px-3 py-1.5">
-          <Link to={`/perspectives/${encodeURIComponent(id)}/edit`} className="pb-btn text-sm md:min-h-[36px]">
-            <Icon name="edit" size={16} /> Edit perspective
+        <div className="gambol-subbar">
+          <span className="gambol-toolbar-grow" />
+          <Link to={`/perspectives/${encodeURIComponent(id)}/edit`} className="gambol-btn gambol-btn-sm">
+            <Icon name="edit" small /> Edit perspective
           </Link>
         </div>
       )}
       {isPending && !contents ? (
-        <p className="px-6 py-16 text-center text-muted" aria-busy="true">
-          Loading…
-        </p>
+        <div className="gambol-empty" aria-busy="true">
+          <span className="gambol-spinner" aria-hidden="true" />
+          <p className="gambol-empty-text">Loading…</p>
+        </div>
       ) : isError && !contents ? (
-        <p className="px-6 py-16 text-center text-muted">This perspective could not be loaded.</p>
+        <div className="gambol-empty">
+          <p className="gambol-empty-text">This perspective could not be loaded.</p>
+        </div>
       ) : (
         <Outline
           groups={groups}
@@ -100,7 +104,23 @@ function PerspectiveView({ perspective }: { perspective: Perspective }) {
 export function PerspectivePage({ id }: { id: string }) {
   const { data: perspectives } = usePerspectives();
   const perspective = perspectives?.find((p) => p.id === id);
-  if (!perspective) return <p className="p-8 text-center text-muted">{perspectives ? "Perspective not found." : "Loading…"}</p>;
+  if (!perspective) {
+    return (
+      <Workspace
+        title={perspectives ? "Perspective not found" : "Loading…"}
+        icon="layers"
+        inspector={false}
+        canCleanUp={false}
+        canCreate={false}
+        canReorder={false}
+      >
+        <div className="gambol-empty" aria-busy={perspectives ? undefined : true}>
+          {!perspectives && <span className="gambol-spinner" aria-hidden="true" />}
+          <p className="gambol-empty-text">{perspectives ? "Perspective not found." : "Loading…"}</p>
+        </div>
+      </Workspace>
+    );
+  }
   return <PerspectiveView key={id} perspective={perspective} />;
 }
 

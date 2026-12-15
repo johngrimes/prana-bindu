@@ -10,7 +10,7 @@ import { Dialog } from "./Overlay";
 import { SmartMatch } from "./SmartMatch";
 import { toast } from "./Toasts";
 
-/** Quick Entry (C): adds an item to the Inbox, or to the start of the chosen project. */
+/** Quick entry (C): adds an item to the inbox, or to the start of the chosen project. */
 export function QuickEntry() {
   const settings = useSettingsValue();
   const { data: projects } = useProjects();
@@ -45,7 +45,7 @@ export function QuickEntry() {
       tagIds: tagList.map((t) => t.id),
       ...(project ? { projectId: project.id, position: "start" as const } : { inbox: true }),
     });
-    toast(project ? `Added to ${project.name}` : "Added to Inbox");
+    toast(project ? `Added to ${project.name}` : "Added to inbox");
     close();
   }
 
@@ -61,6 +61,9 @@ export function QuickEntry() {
     setProject({ id, name: projectName });
   }
 
+  const dueState = dueError || duePreview === undefined ? "error" : "ok";
+  const hasDueHint = !!due.trim() || !!dueError;
+
   return (
     <Dialog
       title={project ? project.name : "Inbox"}
@@ -68,10 +71,10 @@ export function QuickEntry() {
       testId="quick-entry"
       footer={
         <>
-          <button type="button" className="pb-btn" onClick={close}>
+          <button type="button" className="gambol-btn" onClick={close}>
             Cancel
           </button>
-          <button type="submit" form="pb-quick-entry" className="pb-btn pb-btn-primary" disabled={!name.trim()}>
+          <button type="submit" form="pb-quick-entry" className="gambol-btn gambol-btn-primary" disabled={!name.trim()}>
             Save
           </button>
         </>
@@ -80,39 +83,40 @@ export function QuickEntry() {
       <form
         id="pb-quick-entry"
         onSubmit={save}
-        className="flex flex-col gap-3 p-4"
+        className="gambol-stack"
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) save();
         }}
       >
-        <div className="flex items-center gap-2">
-          <input
-            className="pb-input text-base font-medium"
-            aria-label="Title"
-            placeholder="New item"
-            autoFocus
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <button
-            type="button"
-            className={`pb-icon-btn shrink-0 ${flagged ? "text-flag" : ""}`}
-            aria-label={flagged ? "Unflag" : "Flag"}
-            aria-pressed={flagged}
-            onClick={() => setFlagged((f) => !f)}
-          >
-            <Icon name="flag" filled={flagged} />
-          </button>
+        <div className="gambol-field">
+          <div className="gambol-row">
+            <input
+              className="gambol-input"
+              aria-label="Title"
+              placeholder="New item"
+              autoFocus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <button
+              type="button"
+              className="gambol-btn gambol-btn-quiet gambol-btn-icon gambol-btn-flag"
+              aria-label={flagged ? "Unflag" : "Flag"}
+              aria-pressed={flagged}
+              onClick={() => setFlagged((f) => !f)}
+            >
+              <Icon name="flag" filled={flagged} />
+            </button>
+          </div>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="flex flex-col gap-1">
-            <span className="pb-label">Project</span>
+        <div className="gambol-form-row">
+          <div className="gambol-field">
+            <span className="gambol-label">Project</span>
             {project ? (
-              <div className="flex min-h-[44px] items-center gap-2 rounded-lg border border-line px-3">
-                <Icon name="project-parallel" size={16} className="text-muted" />
-                <span className="flex-1 truncate text-sm">{project.name}</span>
-                <button type="button" className="pb-hit text-muted" aria-label="Clear project" onClick={() => setProject(null)}>
-                  <Icon name="close" size={16} />
+              <div className="gambol-input-group">
+                <input className="gambol-input" readOnly value={project.name} aria-label="Project" />
+                <button type="button" className="gambol-btn gambol-btn-quiet gambol-btn-icon gambol-btn-sm gambol-input-group-end" aria-label="Clear project" onClick={() => setProject(null)}>
+                  <Icon name="close" small />
                 </button>
               </div>
             ) : (
@@ -125,37 +129,40 @@ export function QuickEntry() {
               />
             )}
           </div>
-          <label className="flex flex-col gap-1">
-            <span className="pb-label">Due</span>
+          <div className="gambol-field">
+            <label className="gambol-label" htmlFor="pb-qe-due">
+              Due
+            </label>
             <input
-              className={`pb-input ${dueError ? "border-danger" : ""}`}
+              id="pb-qe-due"
+              className="gambol-input"
               placeholder="e.g. fri 5pm"
               value={due}
-              aria-invalid={!!dueError}
-              aria-describedby="pb-qe-due-hint"
+              aria-invalid={dueState === "error" && hasDueHint ? true : undefined}
+              aria-describedby="pb-qe-due-preview"
               onChange={(e) => {
                 setDue(e.target.value);
                 setDueError(null);
               }}
             />
-            <span id="pb-qe-due-hint" className={`min-h-[16px] text-xs ${dueError || duePreview === undefined ? "text-danger" : "text-muted"}`}>
-              {dueError ?? (duePreview === undefined ? "Unable to parse date" : formatDateTime(duePreview, settings))}
-            </span>
-          </label>
+            <output id="pb-qe-due-preview" className="gambol-parse" data-state={hasDueHint ? dueState : undefined}>
+              {dueError ?? (duePreview === undefined ? (hasDueHint ? "Unable to parse date" : "") : formatDateTime(duePreview, settings))}
+            </output>
+          </div>
         </div>
-        <div className="flex flex-col gap-1">
-          <span className="pb-label">Tags</span>
+        <div className="gambol-field">
+          <span className="gambol-label">Tags</span>
           {tagList.length > 0 && (
-            <ul className="mb-1 flex flex-wrap gap-1.5" aria-label="Selected tags">
+            <div className="gambol-cluster" role="list" aria-label="Selected tags">
               {tagList.map((t) => (
-                <li key={t.id} className="flex items-center gap-1 rounded-full bg-accent-soft py-0.5 pl-2.5 pr-1 text-sm">
-                  {t.name}
-                  <button type="button" className="pb-hit rounded-full p-1" aria-label={`Remove tag ${t.name}`} onClick={() => setTagList((l) => l.filter((x) => x.id !== t.id))}>
-                    <Icon name="close" size={12} />
+                <span key={t.id} className="gambol-chip gambol-chip-accent" role="listitem">
+                  <span>{t.name}</span>
+                  <button type="button" className="gambol-chip-remove" aria-label={`Remove tag ${t.name}`} onClick={() => setTagList((l) => l.filter((x) => x.id !== t.id))}>
+                    <Icon name="close" small />
                   </button>
-                </li>
+                </span>
               ))}
-            </ul>
+            </div>
           )}
           <SmartMatch
             label="Add tag"
@@ -166,13 +173,15 @@ export function QuickEntry() {
           />
         </div>
         {showNote ? (
-          <label className="flex flex-col gap-1">
-            <span className="pb-label">Note</span>
-            <textarea className="pb-input min-h-[88px]" value={note} onChange={(e) => setNote(e.target.value)} />
-          </label>
+          <div className="gambol-field">
+            <label className="gambol-label" htmlFor="pb-qe-note">
+              Note
+            </label>
+            <textarea id="pb-qe-note" className="gambol-input" rows={4} value={note} onChange={(e) => setNote(e.target.value)} />
+          </div>
         ) : (
-          <button type="button" className="pb-hit self-start text-sm text-accent" onClick={() => setShowNote(true)}>
-            + Add note
+          <button type="button" className="gambol-btn gambol-btn-link pb-self-start" onClick={() => setShowNote(true)}>
+            Add note
           </button>
         )}
       </form>
