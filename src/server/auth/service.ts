@@ -15,7 +15,7 @@ export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const SESSION_REFRESH_MS = 60 * 60 * 1000;
 export const LOGIN_TTL_MS = 10 * 60 * 1000;
 export const CALLBACK_PATH = "/api/v1/auth/callback";
-/** Scopes native clients request: an ID token for the user and a refresh token. */
+/** Scopes native and MCP clients request: an ID token for the user and a refresh token. */
 export const NATIVE_SCOPES = "openid offline_access";
 /** Accepted difference between our clock and the IdP's when checking `exp`, `nbf` and `iat`. */
 const CLOCK_TOLERANCE_S = 30;

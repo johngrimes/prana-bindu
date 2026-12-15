@@ -7,7 +7,7 @@ import type { Domain } from "../domain/index.js";
 import { handleMcpRequest } from "../mcp/http.js";
 import type { BlobStore } from "../storage/types.js";
 import { createApiRoutes } from "./api/routes.js";
-import { createAuthRoutes, requireAuth, requireBearer, AuthService, SESSION_COOKIE, type AuthEnv } from "./auth/index.js";
+import { createAuthRoutes, requireAuth, requireBearer, AuthService, NATIVE_SCOPES, SESSION_COOKIE, type AuthEnv } from "./auth/index.js";
 import { errorResponse, handleError, validationHook } from "./errors.js";
 import { idempotency } from "./idempotency.js";
 import { defaultWebDir, mountSpa } from "./static.js";
@@ -117,11 +117,14 @@ export function createApp(deps: AppDeps): Hono {
     (c) => handleMcpRequest(c, mcpDeps),
   );
   // RFC 9728: tells OAuth clients (MCP clients) which authorization server issues tokens for this resource.
+  // scopes_supported matters: without it, clients such as Claude request every scope the authorization
+  // server lists (profile, email, …), which the pre-registered clients are not allowed.
   for (const resource of auth.resources) {
     const path = `/.well-known/oauth-protected-resource${resource.slice(deps.config.origin.length)}`;
     const metadata = {
       resource,
       authorization_servers: [deps.config.oidc.issuer],
+      scopes_supported: NATIVE_SCOPES.split(" "),
       bearer_methods_supported: ["header"],
       resource_name: "prana-bindu",
     };
