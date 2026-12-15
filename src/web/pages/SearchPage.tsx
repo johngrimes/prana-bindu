@@ -27,7 +27,7 @@ function TaskResult({ task, query }: { task: Task; query: string }) {
   return (
     <li
       className="gambol-list-item"
-      aria-selected={selected}
+      aria-current={selected ? "true" : undefined}
       data-testid="search-task"
       onClick={() => {
         ui.set({ selection: [task.id], anchor: task.id });
@@ -117,7 +117,7 @@ export function SearchPage() {
         </div>
       )}
       {q && data && (
-        <div className="pb-search-results" aria-live="polite">
+        <div aria-live="polite">
           {data.projects.length > 0 && (
             <section aria-label="Projects" className="pb-search-section">
               <h2 className="gambol-section-label">Projects</h2>

@@ -156,7 +156,7 @@ function BottomBar({ perspectives, currentId }: { perspectives: Perspective[]; c
             }}
           />
           <hr className="gambol-divider" />
-          <ul className="gambol-menu">
+          <ul className="gambol-menu" role="menu" aria-label="Perspective actions">
             <MenuItem icon="plus" label="New perspective" onSelect={() => { setMore(false); navigate(NEW_PERSPECTIVE_PATH); }} />
             <MenuItem icon="gear" label="Settings" onSelect={() => { setMore(false); navigate("/settings"); }} />
             <MenuItem icon="help" label="Keyboard shortcuts" onSelect={() => { setMore(false); ui.set({ shortcuts: true }); }} />
@@ -244,7 +244,7 @@ function PerspectivesMenu({ perspectives }: { perspectives: Perspective[] }) {
         }}
       />
       <hr className="gambol-divider" />
-      <ul className="gambol-menu">
+      <ul className="gambol-menu" role="menu" aria-label="Perspective actions">
         <MenuItem icon="plus" label="New perspective" onSelect={() => { close(); navigate(NEW_PERSPECTIVE_PATH); }} />
       </ul>
     </Dialog>

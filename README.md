@@ -247,7 +247,7 @@ Optional live tests:
 
 The schema lives in `src/db/schema.ts`. After changing it, run `npm run db:generate` to generate migrations in `drizzle/`. Migrations are applied when the server starts.
 
-The web UI follows the Gambol design system. Its stylesheets and Recursive font are copied unmodified into `src/web/public/design-system/`; do not edit those copies. Project styles live in `src/web/styles.css` and may only use Gambol tokens (the `src/web/design.test.ts` test enforces this). Icons are Lucide symbols in `src/web/public/lucide-sprite.svg`.
+The web UI follows the Gambol design system. Its stylesheets and Recursive font are copied unmodified into `src/web/public/design-system/`; do not edit those copies. Project styles live in `src/web/styles.css` and may only use Gambol tokens (the `src/web/design.test.ts` test enforces this). Icons are Lucide symbols in `src/web/public/lucide-sprite.svg` (licence in `src/web/public/lucide-LICENSE.txt`).
 
 The Scriptable widget's tests (`scriptable/prana-bindu-forecast.test.ts`) run the script against a mock of the Scriptable API (`scriptable/test/scriptable.ts`) whose requests go to an in-memory server and the fake sign-in server (`test/fake-idp.ts`). `npm run widget:preview` renders the same widget tree as HTML and takes screenshots (medium and large, light and dark), using sample data or, with `-- --origin https://tasks.example.com --access-token <token>`, your server. The access token must be one your sign-in server issued for that address; the preview doesn't refresh it. The HTML only approximates WidgetKit's layout, so check changes on a device as well.
 

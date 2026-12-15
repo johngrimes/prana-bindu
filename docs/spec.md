@@ -198,7 +198,7 @@ The **view options** popover (V) is saved per perspective on the server:
 - **Search**: the header search field (and `/` key) does a case-insensitive search over task names and notes, plus project, folder and tag names. Results are grouped by kind, respect a filter option (default Remaining), and highlight matches.
 - **Quick open (O)**: fuzzy subsequence match over perspectives, folders, projects and tags, ranked by prefix match first.
 - **Quick entry (C)**: Title, Project (smart match / create), Tags, Due (natural language, parsed in the browser before save, so a fast save cannot lose the due date and an unparseable date keeps the sheet open), Note, Flag; Save / Cancel. Save closes the sheet at once. The item goes to the Inbox unless a project is chosen, in which case it goes to the start of that project.
-- **Custom perspectives** (F§2.10): the editor has a name, icon, colour and favourite. Rules form a tree:
+- **Custom perspectives** (F§2.10): the editor has a name, icon, colour (one of the eight Gambol categories; a stored hex maps to the nearest) and favourite. Rules form a tree:
   - top-level aggregation all/any/none;
   - nested groups;
   - each rule can be enabled or disabled.

@@ -207,10 +207,10 @@ test("a Clean Up that files nothing away is not an undo step", async ({ signedIn
   await circle(page, done).click();
   await page.getByRole("button", { name: "Clean up" }).click();
   await expect(row(page, done)).toBeHidden();
-  await expect(page.getByRole("button", { name: "Undo Complete" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo complete" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Undo Complete" }).click();
-  await expect(page.getByTestId("toast").filter({ hasText: "Undid Complete" })).toBeVisible(INSTANT);
+  await page.getByRole("button", { name: "Undo complete" }).click();
+  await expect(page.getByTestId("toast").filter({ hasText: "Undid complete" })).toBeVisible(INSTANT);
   await expect(circle(page, done)).toHaveAttribute("aria-checked", "false");
   const tasks = async () => (await api.get<{ items: Task[] }>("/tasks?inbox=true&availability=all")).items;
   await expect.poll(async () => (await tasks()).find((t) => t.name === done)?.completed ?? null).toBeNull();
@@ -242,7 +242,7 @@ test("undoing a Clean Up that filed nothing away, before it is saved, undoes not
   await page.getByRole("button", { name: "Clean up" }).click();
   await page.getByRole("button", { name: "Undo Clean up" }).click();
   await writes.release();
-  await expect(page.getByRole("button", { name: "Undo Complete" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo complete" })).toBeVisible();
   await page.waitForTimeout(500);
   expect((await api.get<Task>(`/tasks/${task.id}`)).completed).not.toBeNull();
 });
@@ -352,9 +352,9 @@ test("undo after a change made elsewhere undoes that change, not this tab's", as
   await page.getByRole("button", { name: /^Undo/ }).click();
   await expect.poll(async () => (await api.get<Task>(`/tasks/${b.id}`)).flagged).toBe(false);
   expect((await api.get<Task>(`/tasks/${a.id}`)).completed).not.toBeNull();
-  await expect(page.getByTestId("toast").filter({ hasText: "Undid Edit Action" })).toBeVisible();
+  await expect(page.getByTestId("toast").filter({ hasText: "Undid edit action" })).toBeVisible();
   await expect(circle(page, mine)).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByRole("button", { name: /^Redo/ })).toHaveAttribute("aria-label", "Redo Edit action");
+  await expect(page.getByRole("button", { name: /^Redo/ })).toHaveAttribute("aria-label", "Redo edit action");
 });
 
 test("undoing twice after saved changes shows both at once", async ({ signedIn: page, api }) => {
@@ -369,11 +369,11 @@ test("undoing twice after saved changes shows both at once", async ({ signedIn: 
   await page.waitForTimeout(500);
 
   const writes = await holdWrites(page);
-  await page.getByRole("button", { name: "Undo Edit action" }).click();
+  await page.getByRole("button", { name: "Undo edit action" }).click();
   await expect(page.getByRole("button", { name: `Flag ${second}`, exact: true })).toBeVisible(INSTANT);
-  await page.getByRole("button", { name: "Undo Complete" }).click();
+  await page.getByRole("button", { name: "Undo complete" }).click();
   await expect(circle(page, first)).toHaveAttribute("aria-checked", "false", INSTANT);
-  await page.getByRole("button", { name: "Redo Complete" }).click();
+  await page.getByRole("button", { name: "Redo complete" }).click();
   await expect(circle(page, first)).toHaveAttribute("aria-checked", "true", INSTANT);
   const redone = page.waitForResponse((r) => r.url().endsWith("/api/v1/redo"));
   await writes.release();

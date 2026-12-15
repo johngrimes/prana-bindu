@@ -2,17 +2,13 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { useNavigate } from "react-router";
 import { useHistory } from "../api/queries";
 import { cleanUp, redo, signOut, undo } from "../lib/commands";
+import { sentenceCase } from "../lib/copy";
 import { useStore } from "../lib/store";
 import { outline, ui } from "../lib/ui";
 import { useStalled } from "../lib/writes";
 import { Icon } from "./Icons";
 import { Drawer, MenuItem, Popover } from "./Overlay";
 import { Inspector } from "./inspector/Inspector";
-
-/** Visible labels follow Gambol's sentence case even when the journal stores Title Case. */
-function sentenceCase(label: string): string {
-  return label.length === 0 ? label : `${label[0]!.toUpperCase()}${label.slice(1).toLowerCase()}`;
-}
 
 function HeaderButton({
   icon,

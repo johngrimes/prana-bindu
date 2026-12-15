@@ -1,4 +1,4 @@
-// prana-bindu icons use Gambol's Lucide sprite (ISC licence).
+// prana-bindu icons use Gambol's Lucide sprite (see src/web/public/lucide-LICENSE.txt).
 // Copyright © 2026, John Grimes.
 
 /** Maps prana-bindu's persisted icon keys to Lucide icon names. */
