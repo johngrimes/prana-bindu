@@ -156,7 +156,7 @@ Layout breakpoints:
 - Complete with last action.
 - Project field (smart match with "Create …").
 - Tags (pills + smart-match add with "Create …").
-- Dates: Duration, Defer, Planned and Due, each with natural-language input (§7), a calendar picker and +1 day / +1 week / +1 month buttons. On an empty field these start from today at the default time. On phones and touch devices the calendar button is the native date-time picker (date only for Next review), committed when the picker closes.
+- Dates: Duration, Defer, Planned and Due. The date fields accept natural-language input (§7) and have a calendar picker. **Shortcuts** reveals actions to add one day, week or month, or to clear a date. Adding to an empty field starts from today at that field's default time. On phones and touch devices the calendar button is the native date-time picker (date only for Next review), committed when the picker closes.
 - Read-only Completed, Dropped, Added and Changed.
 - Repeat editor: none / every N units with FREQ-specific options (weekdays for weekly; day-of-month or nth weekday for monthly; months for yearly), schedule type, anchor date, catch-up, and end (never / after N / on date). A human-readable summary is shown.
 - Notifications (read-only list).

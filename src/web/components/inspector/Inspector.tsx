@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Alarm, Project, Settings, TaskDetail, TaskPatch } from "../../../shared/schemas";
 import {
@@ -54,6 +54,23 @@ export function Inspector() {
     );
   }
   return <MultiInspector ids={taskIds} />;
+}
+
+/** Keep date adjustments out of the inspector until the user needs them. */
+function DatesSection({ children }: { children: (showShortcuts: boolean) => ReactNode }) {
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  return (
+    <Section
+      title="Dates"
+      actions={
+        <button type="button" className="gambol-btn gambol-btn-quiet gambol-btn-sm" aria-expanded={showShortcuts} onClick={() => setShowShortcuts(!showShortcuts)}>
+          Shortcuts
+        </button>
+      }
+    >
+      {children(showShortcuts)}
+    </Section>
+  );
 }
 
 function kindLabel(task: TaskDetail): string {
@@ -306,24 +323,28 @@ function TaskInspector({ id }: { id: string }) {
         />
       </Section>
 
-      <Section title="Dates">
-        <FieldRow label="Duration">
-          <DurationField value={task.estimatedMinutes} onChange={(estimatedMinutes) => patch({ estimatedMinutes })} />
-        </FieldRow>
-        <FieldRow label="Defer">
-          <DateField label="Defer" field="defer" value={task.deferDate} effective={task.effectiveDeferDate} settings={settings} onChange={(deferDate) => patch({ deferDate })} />
-        </FieldRow>
-        <FieldRow label="Planned">
-          <DateField label="Planned" field="planned" value={task.plannedDate} effective={task.effectivePlannedDate} settings={settings} onChange={(plannedDate) => patch({ plannedDate })} />
-        </FieldRow>
-        <FieldRow label="Due">
-          <DateField label="Due" field="due" value={task.dueDate} effective={task.effectiveDueDate} settings={settings} onChange={(dueDate) => patch({ dueDate })} />
-        </FieldRow>
-        <ReadOnly label="Completed" value={task.completed} settings={settings} />
-        <ReadOnly label="Dropped" value={task.dropped} settings={settings} />
-        <ReadOnly label="Added" value={task.added} settings={settings} />
-        <ReadOnly label="Changed" value={task.modified} settings={settings} />
-      </Section>
+      <DatesSection>
+        {(showShortcuts) => (
+          <>
+            <FieldRow label="Duration">
+              <DurationField value={task.estimatedMinutes} onChange={(estimatedMinutes) => patch({ estimatedMinutes })} />
+            </FieldRow>
+            <FieldRow label="Defer">
+              <DateField label="Defer" field="defer" value={task.deferDate} effective={task.effectiveDeferDate} settings={settings} showShortcuts={showShortcuts} onChange={(deferDate) => patch({ deferDate })} />
+            </FieldRow>
+            <FieldRow label="Planned">
+              <DateField label="Planned" field="planned" value={task.plannedDate} effective={task.effectivePlannedDate} settings={settings} showShortcuts={showShortcuts} onChange={(plannedDate) => patch({ plannedDate })} />
+            </FieldRow>
+            <FieldRow label="Due">
+              <DateField label="Due" field="due" value={task.dueDate} effective={task.effectiveDueDate} settings={settings} showShortcuts={showShortcuts} onChange={(dueDate) => patch({ dueDate })} />
+            </FieldRow>
+            <ReadOnly label="Completed" value={task.completed} settings={settings} />
+            <ReadOnly label="Dropped" value={task.dropped} settings={settings} />
+            <ReadOnly label="Added" value={task.added} settings={settings} />
+            <ReadOnly label="Changed" value={task.modified} settings={settings} />
+          </>
+        )}
+      </DatesSection>
 
       {project && <ReviewSection id={task.id} project={project} settings={settings} />}
 
@@ -499,25 +520,29 @@ function MultiInspector({ ids }: { ids: string[] }) {
           onPick={(tag) => void attempt(actions.tagsMany(ids, { add: [tag.id] }))}
         />
       </Section>
-      <Section title="Dates">
-        <FieldRow label="Duration">
-          <DurationField value={same("estimatedMinutes") ?? null} mixed={same("estimatedMinutes") === undefined} onChange={(estimatedMinutes) => batch({ estimatedMinutes })} />
-        </FieldRow>
-        {(
-          [
-            ["Defer", "defer", "deferDate"],
-            ["Planned", "planned", "plannedDate"],
-            ["Due", "due", "dueDate"],
-          ] as const
-        ).map(([label, field, key]) => {
-          const v = same(key);
-          return (
-            <FieldRow key={key} label={label}>
-              <DateField label={label} field={field} value={v ?? null} mixed={v === undefined} settings={settings} onChange={(value) => batch({ [key]: value })} />
+      <DatesSection>
+        {(showShortcuts) => (
+          <>
+            <FieldRow label="Duration">
+              <DurationField value={same("estimatedMinutes") ?? null} mixed={same("estimatedMinutes") === undefined} onChange={(estimatedMinutes) => batch({ estimatedMinutes })} />
             </FieldRow>
-          );
-        })}
-      </Section>
+            {(
+              [
+                ["Defer", "defer", "deferDate"],
+                ["Planned", "planned", "plannedDate"],
+                ["Due", "due", "dueDate"],
+              ] as const
+            ).map(([label, field, key]) => {
+              const v = same(key);
+              return (
+                <FieldRow key={key} label={label}>
+                  <DateField label={label} field={field} value={v ?? null} mixed={v === undefined} settings={settings} showShortcuts={showShortcuts} onChange={(value) => batch({ [key]: value })} />
+                </FieldRow>
+              );
+            })}
+          </>
+        )}
+      </DatesSection>
       {dropChoice && (
         <DropRepeatingDialog
           message="Some selected items repeat. Skip just this occurrence of each (the next ones are scheduled), or drop them completely?"

@@ -115,8 +115,8 @@ export function CommitInput({
 }
 
 /**
- * Natural-language date field with instant preview, calendar picker, clear and +1 day/week/month
- * buttons. `effective` shows an inherited value as implied (italic).
+ * Natural-language date field with instant preview, calendar picker and collapsible shortcuts.
+ * `effective` shows an inherited value as implied (italic).
  */
 export function DateField({
   label,
@@ -127,6 +127,7 @@ export function DateField({
   onChange,
   mixed = false,
   dateOnly = false,
+  showShortcuts = false,
 }: {
   label: string;
   field: DateFieldKind;
@@ -136,12 +137,14 @@ export function DateField({
   onChange: (value: string | null) => void;
   mixed?: boolean;
   dateOnly?: boolean;
+  showShortcuts?: boolean;
 }) {
   const id = useId();
   const display = value ? (dateOnly ? formatDateInput(value, settings).split(" ")[0] ?? "" : formatDateInput(value, settings)) : "";
   const [draft, setDraft] = useState<string | null>(null);
   const cancelled = useRef(false);
   const pickerRef = useRef<HTMLInputElement>(null);
+  const firstShortcut = useRef<HTMLButtonElement>(null);
   const wall = value ? toWall(value, settings.timeZone) : null;
   const nativeValue = wall ? (dateOnly ? wallDayKey(wall) : `${wallDayKey(wall)}T${String(wall.hour).padStart(2, "0")}:${String(wall.minute).padStart(2, "0")}`) : "";
   // Value chosen in the touch picker, committed when the picker closes (iOS fires input events while scrolling).
@@ -232,7 +235,7 @@ export function DateField({
             if (e.target.value) onChange(withDay(value, e.target.value, field, settings));
           }}
         />
-        {(value || mixed) && (
+        {dateOnly && (value || mixed) && (
           <button type="button" className="gambol-btn gambol-btn-quiet gambol-btn-icon" aria-label={`Clear ${label}`} onClick={() => onChange(null)}>
             <Icon name="close" />
           </button>
@@ -243,19 +246,32 @@ export function DateField({
           {preview ? formatDateTime(preview, settings) : "Unable to parse date"}
         </output>
       )}
-      {!dateOnly && (
-        <div className="gambol-cluster">
+      {showShortcuts && (
+        <div className="gambol-cluster gambol-gap-sm" role="group" aria-label={`${label} date shortcuts`}>
           {(["day", "week", "month"] as const).map((unit) => (
             <button
               key={unit}
+              ref={unit === "day" ? firstShortcut : undefined}
               type="button"
-              className="gambol-btn gambol-btn-sm"
-              aria-label={`${label} plus one ${unit}`}
+              className="gambol-btn gambol-btn-quiet gambol-btn-sm"
               onClick={() => onChange(bumpDate(value, 1, unit, field, settings))}
             >
               +1 {unit}
             </button>
           ))}
+          {(value || mixed) && (
+            <button
+              type="button"
+              className="gambol-btn gambol-btn-quiet gambol-btn-sm"
+              onClick={() => {
+                // The clear button disappears when the date is empty.
+                firstShortcut.current?.focus();
+                onChange(null);
+              }}
+            >
+              Clear {label}
+            </button>
+          )}
         </div>
       )}
     </div>

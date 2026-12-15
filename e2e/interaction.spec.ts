@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Project, Task } from "../src/shared/schemas";
-import { expect, row, test, uniq } from "./fixtures";
+import { expect, row, snap, test, uniq } from "./fixtures";
 
 /** Dispatches a horizontal touch-pointer swipe across a row. */
 async function swipe(page: Page, target: Locator, dx: number) {
@@ -27,8 +27,59 @@ async function touchDrag(page: Page, from: { x: number; y: number }, to: { x: nu
 
 const grips = (page: Page) => page.locator("[data-drag-handle]");
 
+test("date shortcuts stay out of the way until opened and work from the keyboard", async ({ signedIn: page, api }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  const task = await api.post<Task>("/tasks", { name: uniq("Renew licence"), inbox: true, dueDate: "2030-01-31T10:30:00.000" });
+  await page.goto("/inbox");
+  await row(page, task.name).click();
+
+  const dates = page.getByRole("region", { name: "Dates", exact: true });
+  await expect(dates.getByText(/^\+1 (day|week|month)$/)).toHaveCount(0);
+  for (const label of ["Defer", "Planned", "Due"]) {
+    await expect(dates.getByRole("button", { name: `Pick ${label} from calendar` })).toBeVisible();
+  }
+  await snap(page, "dates-desktop-dark");
+
+  const toggle = dates.getByRole("button", { name: "Shortcuts", exact: true });
+  await toggle.press("Enter");
+  // A month bump keeps the time and clamps the day to the end of February.
+  const due = dates.getByRole("group", { name: "Due date shortcuts" });
+  await due.getByRole("button", { name: "+1 month", exact: true }).press("Enter");
+  await expect.poll(async () => (await api.get<Task>(`/tasks/${task.id}`)).dueDate).toBe("2030-02-28T10:30:00.000");
+
+  await due.getByRole("button", { name: "Clear Due" }).press("Enter");
+  await expect(due.getByRole("button", { name: "+1 day", exact: true })).toBeFocused();
+  await toggle.press("Space");
+  await expect(dates.getByText(/^\+1 (day|week|month)$/)).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+});
+
 test.describe("mobile", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("date shortcuts can be opened, applied and cleared by touch", async ({ signedIn: page, api }) => {
+    await page.emulateMedia({ colorScheme: "light" });
+    const task = await api.post<Task>("/tasks", { name: uniq("Plan inspection"), inbox: true, plannedDate: "2030-01-15T10:30:00.000" });
+    await page.goto("/inbox");
+    await row(page, task.name).tap();
+    const sheet = page.getByRole("dialog", { name: "Inspector" });
+    const dates = sheet.getByRole("region", { name: "Dates", exact: true });
+    const toggle = dates.getByRole("button", { name: "Shortcuts", exact: true });
+    const planned = dates.getByRole("group", { name: "Planned date shortcuts" });
+
+    await toggle.tap();
+    await expect(planned).toBeVisible();
+    await dates.scrollIntoViewIfNeeded();
+    await snap(page, "dates-mobile-light-shortcuts");
+    await planned.getByRole("button", { name: "+1 week", exact: true }).tap();
+    await expect.poll(async () => (await api.get<Task>(`/tasks/${task.id}`)).plannedDate).toBe("2030-01-22T10:30:00.000");
+
+    await planned.getByRole("button", { name: "Clear Planned" }).tap();
+    await expect(dates.getByRole("textbox", { name: "Planned", exact: true })).toHaveValue("");
+    await expect.poll(async () => (await api.get<Task>(`/tasks/${task.id}`)).plannedDate).toBeNull();
+    await toggle.tap();
+    await expect(planned).toBeHidden();
+  });
 
   test("bottom bar navigation, inspector sheet and swipe to complete", async ({ signedIn: page, api }) => {
     const title = uniq("Swipe me");
