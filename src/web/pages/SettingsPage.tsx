@@ -56,7 +56,7 @@ function GeneralSettings() {
   return (
     <Card title="General">
       <Row label="Theme">
-        <div className="gambol-segmented" role="group" aria-label="Theme">
+        <div className="gambol-segmented pb-settings-theme" role="group" aria-label="Theme">
           {(["system", "light", "dark"] as const).map((t) => (
             <button key={t} type="button" aria-pressed={settings.theme === t} onClick={() => save({ theme: t })}>
               <Icon name={t === "system" ? "inspector" : t === "light" ? "sun" : "moon"} small />
@@ -121,32 +121,32 @@ function GeneralSettings() {
           </button>
         </div>
       </Row>
-      <Row label="Default defer time" htmlFor="pb-settings-defer-time">
+      <Row label="Defer time" htmlFor="pb-settings-defer-time">
         <input
           id="pb-settings-defer-time"
           type="time"
-          className="gambol-input pb-input-auto"
-          aria-label="Default defer time"
+          className="gambol-input"
+          aria-label="Defer time"
           value={settings.defaultDeferTime}
           onChange={(e) => e.target.value && save({ defaultDeferTime: e.target.value })}
         />
       </Row>
-      <Row label="Default due time" htmlFor="pb-settings-due-time">
+      <Row label="Due time" htmlFor="pb-settings-due-time">
         <input
           id="pb-settings-due-time"
           type="time"
-          className="gambol-input pb-input-auto"
-          aria-label="Default due time"
+          className="gambol-input"
+          aria-label="Due time"
           value={settings.defaultDueTime}
           onChange={(e) => e.target.value && save({ defaultDueTime: e.target.value })}
         />
       </Row>
-      <Row label="Default planned time" htmlFor="pb-settings-planned-time">
+      <Row label="Planned time" htmlFor="pb-settings-planned-time">
         <input
           id="pb-settings-planned-time"
           type="time"
-          className="gambol-input pb-input-auto"
-          aria-label="Default planned time"
+          className="gambol-input"
+          aria-label="Planned time"
           value={settings.defaultPlannedTime}
           onChange={(e) => e.target.value && save({ defaultPlannedTime: e.target.value })}
         />
@@ -266,7 +266,7 @@ function ImportPanel() {
 export function SettingsPage() {
   return (
     <Workspace title="Settings" icon="gear" inspector={false} canCleanUp={false} canCreate={false} canReorder={false}>
-      <div className="gambol-page gambol-page-narrow">
+      <div className="gambol-page gambol-page-narrow pb-settings">
         <GeneralSettings />
         <ImportPanel />
       </div>

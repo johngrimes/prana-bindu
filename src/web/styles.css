@@ -277,3 +277,57 @@ body {
     display: inline-flex;
   }
 }
+
+/* Settings: labels match control text, rows sit closer together, and a control
+   drops below its label when the two cannot share a line. */
+.pb-settings .gambol-card-header {
+  padding-block-start: var(--space-3);
+}
+
+.pb-settings .gambol-card-body {
+  gap: var(--space-2);
+  padding-block: var(--space-3);
+}
+
+.pb-settings .gambol-field-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-height: 0;
+}
+
+.pb-settings .gambol-field-row-label {
+  flex: 0 0 calc(var(--size-term) + var(--space-6));
+  padding-block: 0;
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-md);
+}
+
+.pb-settings .pb-field-control {
+  flex: 1 1 calc(var(--size-menu) - var(--space-4));
+  min-width: 0;
+}
+
+.pb-settings .gambol-input {
+  width: 100%;
+}
+
+@media (max-width: 48rem) {
+  .pb-settings {
+    gap: var(--space-4);
+  }
+
+  .pb-settings .gambol-segmented {
+    display: flex;
+    width: 100%;
+  }
+
+  .pb-settings .gambol-segmented > button {
+    padding-inline: var(--space-2);
+  }
+
+  .pb-settings-theme > button > .gambol-icon {
+    display: none;
+  }
+}
