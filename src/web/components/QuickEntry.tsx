@@ -109,46 +109,48 @@ export function QuickEntry() {
             </button>
           </div>
         </div>
-        <div className="gambol-form-row">
-          <div className="gambol-field">
-            <span className="gambol-label">Project</span>
-            {project ? (
-              <div className="gambol-input-group">
-                <input className="gambol-input" readOnly value={project.name} aria-label="Project" />
-                <button type="button" className="gambol-btn gambol-btn-quiet gambol-btn-icon gambol-btn-sm gambol-input-group-end" aria-label="Clear project" onClick={() => setProject(null)}>
-                  <Icon name="close" small />
-                </button>
-              </div>
-            ) : (
-              <SmartMatch
-                label="Project"
-                placeholder="Inbox"
-                items={projectChoices(projects, folders)}
-                onPick={(p) => setProject({ id: p.id, name: p.name })}
-                onCreate={createProject}
+        <div className="pb-field-row">
+          <div className="gambol-form-row">
+            <div className="gambol-field">
+              <span className="gambol-label">Project</span>
+              {project ? (
+                <div className="gambol-input-group">
+                  <input className="gambol-input" readOnly value={project.name} aria-label="Project" />
+                  <button type="button" className="gambol-btn gambol-btn-quiet gambol-btn-icon gambol-btn-sm gambol-input-group-end" aria-label="Clear project" onClick={() => setProject(null)}>
+                    <Icon name="close" small />
+                  </button>
+                </div>
+              ) : (
+                <SmartMatch
+                  label="Project"
+                  placeholder="Inbox"
+                  items={projectChoices(projects, folders)}
+                  onPick={(p) => setProject({ id: p.id, name: p.name })}
+                  onCreate={createProject}
+                />
+              )}
+            </div>
+            <div className="gambol-field">
+              <label className="gambol-label" htmlFor="pb-qe-due">
+                Due
+              </label>
+              <input
+                id="pb-qe-due"
+                className="gambol-input"
+                placeholder="e.g. fri 5pm"
+                value={due}
+                aria-invalid={dueState === "error" && hasDueHint ? true : undefined}
+                aria-describedby="pb-qe-due-preview"
+                onChange={(e) => {
+                  setDue(e.target.value);
+                  setDueError(null);
+                }}
               />
-            )}
+            </div>
           </div>
-          <div className="gambol-field">
-            <label className="gambol-label" htmlFor="pb-qe-due">
-              Due
-            </label>
-            <input
-              id="pb-qe-due"
-              className="gambol-input"
-              placeholder="e.g. fri 5pm"
-              value={due}
-              aria-invalid={dueState === "error" && hasDueHint ? true : undefined}
-              aria-describedby="pb-qe-due-preview"
-              onChange={(e) => {
-                setDue(e.target.value);
-                setDueError(null);
-              }}
-            />
-            <output id="pb-qe-due-preview" className="gambol-parse" data-state={hasDueHint ? dueState : undefined}>
-              {dueError ?? (duePreview === undefined ? (hasDueHint ? "Unable to parse date" : "") : formatDateTime(duePreview, settings))}
-            </output>
-          </div>
+          <output id="pb-qe-due-preview" className="gambol-parse" data-state={hasDueHint ? dueState : undefined}>
+            {dueError ?? (duePreview === undefined ? (hasDueHint ? "Unable to parse date" : "") : formatDateTime(duePreview, settings))}
+          </output>
         </div>
         <div className="gambol-field">
           <span className="gambol-label">Tags</span>

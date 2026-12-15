@@ -120,6 +120,13 @@ body {
   align-self: flex-start;
 }
 
+/* A message for a whole form row sits under the row, so the fields keep a common baseline. */
+.pb-field-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
 .pb-field-control {
   min-width: 0;
 }
