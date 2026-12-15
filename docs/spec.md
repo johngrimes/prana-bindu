@@ -23,7 +23,7 @@ New dates entered through the web UI are floating. The API and MCP accept either
 ### 1.2 Entities
 
 **Task** (also used for an action group or a project's root task, F§2.5):
-`id, name, note (markdown text), parentId (task id | null), projectId (derived: owning project id | null), inInbox (bool), rank (int), flagged, deferDate, plannedDate, dueDate, estimatedMinutes (int|null), completed (ts|null), dropped (ts|null), added, modified, sequential (bool, for children ordering), completedByChildren (bool), repeat (RepeatRule|null), assignedProjectId (inbox item's chosen project before Clean Up | null), tagIds (ordered), attachmentIds, alarmIds`.
+`id, name, note (markdown text), parentId (task id | null), projectId (derived: owning project id | null), inInbox (bool), rank (int), flagged, deferDate, plannedDate, dueDate, estimatedMinutes (int|null), completed (ts|null), dropped (ts|null), added, modified, sequential (bool, for children ordering), completedByChildren (bool), repeat (RepeatRule|null), assignedProjectId (inbox item's chosen project before Clean up | null), tagIds (ordered), attachmentIds, alarmIds`.
 
 **Project** = a Task with a project record (F§2.5.1):
 `folderId | null, type: parallel | sequential | singleActions, status: active | onHold | completed | dropped, reviewInterval {steps:int≥1, unit: day|week|month|year}, lastReview (ts), nextReview (date|null)`. The project's `completed`/`dropped` timestamps live on its task. Status `completed` ⇔ `completed` is set; `dropped` ⇔ `dropped` is set.
@@ -82,9 +82,9 @@ All values are computed at query time from raw fields and `now` in the user's ti
   3. Uncompletes the subtree of the original.
   4. If the rule's COUNT is exhausted or UNTIL has passed, there is no next occurrence: the task simply completes.
   5. Dropping a repeating task offers two choices, "Skip this occurrence" (the clone is dropped and the original advances) and "Drop completely" (no repeat).
-- **Inbox**: a new item with no project is an inbox item. Setting the Project field on an inbox item sets `assignedProjectId`. **Clean Up** moves inbox items that have an assigned project or at least one tag out of the inbox; an item with an assigned project goes to the end of that project. Clean Up also removes completed or dropped and no-longer-matching rows from the current view (client).
+- **Inbox**: a new item with no project is an inbox item. Setting the Project field on an inbox item sets `assignedProjectId`. **Clean up** moves inbox items that have an assigned project or at least one tag out of the inbox; an item with an assigned project goes to the end of that project. Clean up also removes completed or dropped and no-longer-matching rows from the current view (client).
 - **Mutually exclusive tags**: adding a tag whose parent has `childrenMutuallyExclusive` removes the task's other tags under that parent.
-- **Review**: lists projects with remaining status (active or on hold) whose `nextReview` ≤ end of today, grouped by next-review date. **Mark Reviewed** sets `lastReview = now` and `nextReview = today + interval` (a date only, as floating start of day). Changing the interval recomputes `nextReview` from `lastReview`. New projects get `lastReview = now`, an interval of 1 week, and `nextReview = today + 1 week`.
+- **Review**: lists projects with remaining status (active or on hold) whose `nextReview` ≤ end of today, grouped by next-review date. **Mark reviewed** sets `lastReview = now` and `nextReview = today + interval` (a date only, as floating start of day). Changing the interval recomputes `nextReview` from `lastReview`. New projects get `lastReview = now`, an interval of 1 week, and `nextReview = today + 1 week`.
 - **Undo/redo**: every mutating operation (from the web, API or MCP) is journaled as one change group. Undo restores the before-image of the last group, and redo re-applies it. The redo stack is cleared by any new mutation, and the journal keeps the last 200 groups. Importing clears the journal.
 - **Ordering**: rank is a signed int32. Sibling order is ascending. Inserts take the midpoint between neighbours, and siblings are renumbered when there is no gap left.
 
@@ -93,11 +93,11 @@ All values are computed at query time from raw fields and `now` in the user's ti
 ## 2. Web app — shell (mobile-first)
 
 Layout breakpoints:
-- **< 768 px** (primary): a single column. A bottom tab bar shows favourite perspectives plus "More" (all perspectives, settings). The content outline is full width. The inspector is a full-screen sheet. The sidebar (folders/projects, tags, forecast calendar) is a slide-over drawer opened from the header. The header shows Clean Up, Search, View options and a "More" menu (New item, Undo, Redo, Reorder, app menu). Quick Entry is a floating "+" button that opens a sheet. Swipe right on a row completes it; swipe left reveals Flag / Delete.
+- **< 768 px** (primary): a single column. A bottom tab bar shows favourite perspectives plus "More" (all perspectives, settings). The content outline is full width. The inspector is a full-screen sheet. The sidebar (folders/projects, tags, forecast calendar) is a slide-over drawer opened from the header. The header shows Clean up, Search, View options and a "More" menu (New item, Undo, Redo, Reorder, app menu). Quick entry is a floating "+" button that opens a sheet. Swipe right on a row completes it; swipe left reveals Flag / Delete.
 - **≥ 768 px**: a perspectives rail, sidebar, outline and inspector side by side (inspector toggleable).
-- Light and dark themes follow the `theme` setting. The app uses its own icons and visual design.
-- Header actions: Perspectives menu, Toggle sidebar, View options, Clean Up, Quick Entry, New item, Undo, Redo, Search, Inspector toggle, and an app menu (Reorder, Settings, Help = keyboard shortcuts sheet, Sign out). Reorder appears on pages with an outline.
-- Routes: `/login`, `/inbox`, `/projects` (`?project=`, `?folder=`), `/tags` (`?tag=`), `/forecast` (`?day=YYYY-MM-DD|PAST|TODAY|FUTURE`), `/flagged`, `/review` (`?project=`), `/completed`, `/changed`, `/search?q=`, `/perspectives/:id`, `/perspectives/:id/edit`, `/settings`. `/` redirects to the first favourite perspective (default Inbox). `?quickEntry=1` on any route opens Quick Entry and is then removed from the URL (other parameters are kept), so a reload does not reopen it.
+- Light and dark themes follow the `theme` setting. The web app uses the Gambol design system (copied unmodified under `src/web/public/design-system/`) and Lucide icons, with project CSS limited to Gambol tokens.
+- Header actions: Perspectives menu, Toggle sidebar, View options, Clean up, Quick entry, New item, Undo, Redo, Search, Inspector toggle, and an app menu (secondary header actions, Reorder, Settings, Help = keyboard shortcuts sheet, Sign out). Reorder appears on pages with an outline.
+- Routes: `/login`, `/inbox`, `/projects` (`?project=`, `?folder=`), `/tags` (`?tag=`), `/forecast` (`?day=YYYY-MM-DD|PAST|TODAY|FUTURE`), `/flagged`, `/review` (`?project=`), `/completed`, `/changed`, `/search?q=`, `/perspectives/:id`, `/perspectives/:id/edit`, `/settings`. `/` redirects to the first favourite perspective (default Inbox). `?quickEntry=1` on any route opens Quick entry and is then removed from the URL (other parameters are kept), so a reload does not reopen it.
 - Keyboard shortcuts are inactive while focus is in an input, textarea or contenteditable. Shift-? shows the shortcut sheet.
 
   | Key | Action |
@@ -106,10 +106,10 @@ Layout breakpoints:
   | Shift-S | toggle sidebar |
   | V | view options |
   | P | perspectives menu |
-  | O | Quick Open |
-  | C | Quick Entry |
+  | O | Quick open |
+  | C | Quick entry |
   | N | new item in current location |
-  | K | Clean Up |
+  | K | Clean up |
   | Z / Cmd(Ctrl)-Z | undo |
   | Shift-Z / Cmd-Shift-Z | redo |
   | Shift-I | toggle inspector |
@@ -127,7 +127,7 @@ Layout breakpoints:
 
 - Empty states: "No items", "No projects", "No remaining projects", "No available projects".
 - Errors from the API appear as non-blocking toasts. A 401 redirects to `/login`.
-- **Instant writes.** Every change made in the web app shows at once, and the write is sent in the background, so the UI never waits for the server. This covers tasks, projects, folders, tags, perspectives, settings, view options, Mark Reviewed, Clean Up, undo/redo and attachments. Sign-in and sign out still wait for the server.
+- **Instant writes.** Every change made in the web app shows at once, and the write is sent in the background, so the UI never waits for the server. This covers tasks, projects, folders, tags, perspectives, settings, view options, Mark reviewed, Clean up, undo/redo and attachments. Sign-in and sign out still wait for the server.
   - New items get their id in the browser (§9), so a new row, sidebar entry or perspective can be edited, selected or opened straight away.
   - Writes are sent one at a time, in the order they were made. A network error or 5xx is retried for about 5 s (each write carries an `Idempotency-Key`, so a retry applies once). After a 2 s retry, the header shows "Saving…".
   - A rejected write (4xx), or one whose retries run out, is undone together with every write queued after it, and one toast says so ("Couldn't save: … 2 later changes were undone.").
@@ -138,15 +138,15 @@ Layout breakpoints:
 
 ## 3. Outline & inspector
 
-**Row**: status circle (states: available, blocked, next, overdue red, dueSoon orange, flagged, repeating, completed check, dropped), title, project column (outside Projects), tag pills (removable), due chip (red if overdue, orange if due soon), defer chip when deferred, note indicator, attachment indicator, flag toggle, and a "•••" menu (New action, Delete; project and tag rows have Delete Project / Delete Tag).
-- Clicking the circle toggles completion. Completed rows stay struck through until Clean Up or navigation.
-- Rows that Clean Up will remove from the view are greyed out (still editable): kept rows the view no longer matches (completed, dropped or edited away) and, in the inbox, items with a project or a tag (with their subtrees).
+**Row**: status circle (states: available, blocked, next, overdue red, dueSoon orange, flagged, repeating, completed check, dropped), title, project column (outside Projects), tag pills (removable), due chip (red if overdue, orange if due soon), defer chip when deferred, note indicator, attachment indicator, flag toggle, and a "•••" menu (New action, Delete; project and tag rows have Delete project / Delete tag).
+- Clicking the circle toggles completion. Completed rows stay struck through until Clean up or navigation.
+- Rows that Clean up will remove from the view are greyed out (still editable): kept rows the view no longer matches (completed, dropped or edited away) and, in the inbox, items with a project or a tag (with their subtrees).
 - Action groups and projects have a disclosure triangle. The disclosure column is only reserved when some row in the outline has children.
 - Inherited flags and dates render as "implied" (outline flag icon, italic dates).
 
 **Editing**: inline title editing; Enter adds a sibling below; Shift-Enter adds one above; `}` adds a child; `{` adds an outdented item; `]`/`[` indent/outdent; G groups (wraps the selection in a new group); U ungroups. Reorganising: Shift+←/→ outdent/indent and Alt+Shift+↑/↓ move up/down (Shift+↑/↓ is taken by selection). Backspace/Delete deletes the selection with an undoable toast. A new row left with an empty title on Escape or blur is discarded. Multi-select works with Shift-click / Cmd-click and Shift+↑/↓. Drag and drop works within the outline (reorder, re-parent) and onto sidebar projects and tags (move, or add the tag). With a mouse, any part of a row drags it.
 
-**Reorder mode**: rows show no drag grips by default. Reorder (in the phone "More" menu and the desktop app menu) shows a grip at the trailing edge of every action row; on touch, a drag from the grip starts at once, and a tap on it does nothing. While reordering, the header shows Done (on phones in place of Clean Up, Search and View options) and the menu item reads Done Reordering. Done, Escape (when nothing is selected) or navigating to another view ends reorder mode.
+**Reorder mode**: rows show no drag grips by default. Reorder (in the phone "More" menu and the desktop app menu) shows a grip at the trailing edge of every action row; on touch, a drag from the grip starts at once, and a tap on it does nothing. While reordering, the header shows Done (on phones in place of Clean up, Search and View options) and the menu item reads Done reordering. Done, Escape (when nothing is selected) or navigating to another view ends reorder mode.
 
 **Inspector**, for a task, action group or inbox item:
 - Title.
@@ -165,22 +165,22 @@ Layout breakpoints:
 - Edits show in the inspector and the outline at once, before the server confirms them; a failed edit reverts with an error toast.
 
 For a **project**, the inspector adds:
-- Status buttons Active / On Hold / Completed / Dropped.
-- Type Parallel / Sequential / Single Actions.
+- Status buttons Active / On hold / Completed / Dropped.
+- Type Parallel / Sequential / Single actions.
 - Folder.
-- Review: interval (steps + unit), last reviewed, next review (editable), Mark Reviewed.
+- Review: interval (steps + unit), last reviewed, next review (editable), Mark reviewed.
 
-The **folder** inspector has Title, Status (Active/Dropped), Note, Added, Changed. The **tag** inspector has Title, Status (Active/On Hold/Dropped), Mutually Exclusive children toggle, Note, Added, Changed.
+The **folder** inspector has Title, Status (Active/Dropped), Note, Added, Changed. The **tag** inspector has Title, Status (Active/On hold/Dropped), Mutually Exclusive children toggle, Note, Added, Changed.
 
 The inspector edits several selected items at once: changing a field applies it to all of them, and mixed values show as "Multiple values".
 
 ## 4. Perspectives
 
 The **view options** popover (V) is saved per perspective on the server:
-- **Filter**: First Available / Available / Remaining / Everything. Inbox omits First Available, and Inbox's Available means "not blocked or deferred".
+- **Filter**: First available / Available / Remaining / Everything. Inbox omits First available, and Inbox's Available means "not blocked or deferred".
 - Inbox: default Remaining, flat.
-- **Projects**: sidebar folder tree (type icons; on-hold dimmed with a badge; dropped hidden unless the filter is Everything; selecting a folder or project filters the content). Content has one section per project titled "Folder : Project". Options: Show Inbox, Show folders in outline. The "+" menu offers New Parallel Project, New Sequential Project, New Single Action List, New Folder. Folders and projects can be renamed and dragged to re-order or re-parent in the sidebar.
-- **Tags**: sidebar tag tree + "Untagged". Content is grouped by tag (empty tags omitted); a task with several tags appears under each. Option "Sort by due date and flagged". The "+" menu offers New Tag. Tags can be dragged to re-order or nest.
+- **Projects**: sidebar folder tree (type icons; on-hold dimmed with a badge; dropped hidden unless the filter is Everything; selecting a folder or project filters the content). Content has one section per project titled "Folder : Project". Options: Show Inbox, Show folders in outline. The "+" menu offers New parallel project, New sequential project, New single action list, New folder. Folders and projects can be renamed and dragged to re-order or re-parent in the sidebar.
+- **Tags**: sidebar tag tree + "Untagged". Content is grouped by tag (empty tags omitted); a task with several tags appears under each. Option "Sort by due date and flagged". The "+" menu offers New tag. Tags can be dragged to re-order or nest.
 - **Forecast**:
   - Sidebar calendar: Past (overdue count), 5 weeks from the start of the current week (honours `firstWeekday`) with per-day counts, and Future.
   - Header strip: Past, Today, the next 6 days, Future.
@@ -191,14 +191,14 @@ The **view options** popover (V) is saved per perspective on the server:
 - **Flagged**: effective-flagged items; default filter Available. Group by Ungrouped, Tag, Tags (Combined), Project, Due, Planned, Defer, Completed, Dropped, Added or Changed date.
 - **Review** (§1.4): the sidebar lists the projects due for review, flat, oldest next review first. The outline shows one project at a time (`/review?project=`), editable exactly as in Projects (Remaining filter). There are no view options.
   - On opening, the first unreviewed project is shown. Clicking a sidebar entry opens that project.
-  - Review bar above the project: projects left to review ("3 of 7 left"), last reviewed date, a "Review every …" button whose popover edits the interval and next review date, and Previous / Next / Mark Reviewed. On phones, Previous / Next / Mark Reviewed are pinned to the bottom of the screen, and the list is in the sidebar drawer.
-  - **Mark Reviewed** (bar, inspector, ⌘⇧R) opens the next unreviewed project below, wrapping round to skipped ones. When every listed project is reviewed, the outline shows "All projects reviewed"; with none due at all it shows "No projects to review". ⌘[ / ⌘] go to the previous / next project.
-  - The list is frozen while you stay in Review: reviewed projects stay listed with a check, and projects that stop being due for any other reason (completed, dropped, on hold, next review moved out) stay too. Projects that become due are appended. Clean Up, or leaving Review, rebuilds the list from the projects now due. A project counts as reviewed when its `lastReview` has changed since it joined the list, so undoing Mark Reviewed un-checks it.
+  - Review bar above the project: projects left to review ("3 of 7 left"), last reviewed date, a "Review every …" button whose popover edits the interval and next review date, and Previous / Next / Mark reviewed. On phones, Previous / Next / Mark reviewed are pinned to the bottom of the screen, and the list is in the sidebar drawer.
+  - **Mark reviewed** (bar, inspector, ⌘⇧R) opens the next unreviewed project below, wrapping round to skipped ones. When every listed project is reviewed, the outline shows "All projects reviewed"; with none due at all it shows "No projects to review". ⌘[ / ⌘] go to the previous / next project.
+  - The list is frozen while you stay in Review: reviewed projects stay listed with a check, and projects that stop being due for any other reason (completed, dropped, on hold, next review moved out) stay too. Projects that become due are appended. Clean up, or leaving Review, rebuilds the list from the projects now due. A project counts as reviewed when its `lastReview` has changed since it joined the list, so undoing Mark reviewed un-checks it.
 - **Completed** and **Changed**: completed (or modified) items in date buckets — Today, Yesterday, within the last week, month, 3 months, 6 months, year, more than a year ago. Empty buckets are omitted.
 - **Search**: the header search field (and `/` key) does a case-insensitive search over task names and notes, plus project, folder and tag names. Results are grouped by kind, respect a filter option (default Remaining), and highlight matches.
-- **Quick Open (O)**: fuzzy subsequence match over perspectives, folders, projects and tags, ranked by prefix match first.
-- **Quick Entry (C)**: Title, Project (smart match / create), Tags, Due (natural language, parsed in the browser before save, so a fast save cannot lose the due date and an unparseable date keeps the sheet open), Note, Flag; Save / Cancel. Save closes the sheet at once. The item goes to the Inbox unless a project is chosen, in which case it goes to the start of that project.
-- **Custom perspectives** (F§2.10): the editor has a name, icon, colour and favourite. Rules form a tree:
+- **Quick open (O)**: fuzzy subsequence match over perspectives, folders, projects and tags, ranked by prefix match first.
+- **Quick entry (C)**: Title, Project (smart match / create), Tags, Due (natural language, parsed in the browser before save, so a fast save cannot lose the due date and an unparseable date keeps the sheet open), Note, Flag; Save / Cancel. Save closes the sheet at once. The item goes to the Inbox unless a project is chosen, in which case it goes to the start of that project.
+- **Custom perspectives** (F§2.10): the editor has a name, icon, colour (one of the eight Gambol categories; a stored hex maps to the nearest) and favourite. Rules form a tree:
   - top-level aggregation all/any/none;
   - nested groups;
   - each rule can be enabled or disabled.
@@ -267,7 +267,7 @@ All bodies are JSON, validated with zod, and documented in OpenAPI 3.1 at `/api/
 
 - **Client ids.** `POST /tasks`, `/projects`, `/folders`, `/tags` and `/perspectives` accept an optional `id` (`[A-Za-z0-9_-]`, 8–64 characters); without one the server picks it. `POST /tasks/outline` with `op: group` accepts `groupId` for the new group. An id already in use is a 409 `conflict`. (A project's id is its root task's id, so it must not be any task's id.)
 - **Idempotency.** An unsafe request may carry an `Idempotency-Key` header (1–200 characters). A repeat of the same method, path and key within 10 minutes gets the first answer replayed without running again; one that arrives while the first is still running waits for it. Answers of 500 or above are not kept.
-- **Undo steps.** Every unsafe answer outside `/auth` carries `X-Undo-Steps`: how many undo steps the request added. It is 1 for a change, 0 when nothing changed (e.g. a Clean Up with nothing to file away), and -1 when a discard erased the creation step. When it recorded a step, `X-Undo-Step` gives that step's id and `X-Undo-Previous` the step Undo reaches after it (0 for none); `GET /history` (and the answers of undo and redo) report `undoId` and `redoId`, the steps Undo and Redo would act on. The web app uses these to keep its own undo history in line with the server's, and to tell when a change made elsewhere comes between its own (§2).
+- **Undo steps.** Every unsafe answer outside `/auth` carries `X-Undo-Steps`: how many undo steps the request added. It is 1 for a change, 0 when nothing changed (e.g. a Clean up with nothing to file away), and -1 when a discard erased the creation step. When it recorded a step, `X-Undo-Step` gives that step's id and `X-Undo-Previous` the step Undo reaches after it (0 for none); `GET /history` (and the answers of undo and redo) report `undoId` and `redoId`, the steps Undo and Redo would act on. The web app uses these to keep its own undo history in line with the server's, and to tell when a change made elsewhere comes between its own (§2).
 
 | Resource | Endpoints |
 |---|---|

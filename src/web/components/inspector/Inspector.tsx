@@ -31,9 +31,11 @@ export function Inspector() {
   const selection = useStore(ui, (s) => s.selection);
   if (selection.length === 0) {
     return (
-      <div className="flex h-full min-h-[200px] flex-col items-center justify-center gap-2 p-6 text-center text-muted" data-testid="inspector-empty">
-        <Icon name="inspector" size={28} />
-        <p>No Selection</p>
+      <div className="gambol-inspector" data-testid="inspector-empty">
+        <div className="gambol-inspector-empty">
+          <Icon name="inspector" />
+          <p>No selection</p>
+        </div>
       </div>
     );
   }
@@ -44,14 +46,20 @@ export function Inspector() {
     return <TaskInspector key={only.id} id={only.id} />;
   }
   const taskIds = parsed.filter((p) => p.kind === "task").map((p) => p.id);
-  if (taskIds.length === 0) return <p className="p-6 text-center text-muted">{parsed.length} items selected</p>;
+  if (taskIds.length === 0) {
+    return (
+      <div className="gambol-inspector">
+        <div className="gambol-inspector-empty">{parsed.length} items selected</div>
+      </div>
+    );
+  }
   return <MultiInspector ids={taskIds} />;
 }
 
 function kindLabel(task: TaskDetail): string {
   if (task.project) return "Project";
-  if (task.inInbox) return "Inbox Item";
-  if (task.childCount > 0) return "Action Group";
+  if (task.inInbox) return "Inbox item";
+  if (task.childCount > 0) return "Action group";
   return "Action";
 }
 
@@ -66,12 +74,16 @@ function AlarmList({ alarms, settings }: { alarms: Alarm[]; settings: Settings }
     return `${amount} ${secs < 0 ? "before" : "after"} ${anchor}`;
   };
   return (
-    <ul className="flex flex-col gap-1 text-sm" aria-label="Notifications">
+    <ul className="gambol-list" aria-label="Notifications">
       {alarms.map((a) => (
-        <li key={a.id} className="flex items-center gap-2">
-          <Icon name="bell" size={14} className="text-muted" />
-          <span className="flex-1">{describe(a)}</span>
-          {a.effectiveFireDate && a.kind !== "absolute" && <span className="text-xs text-muted">{formatDateTime(a.effectiveFireDate, settings)}</span>}
+        <li key={a.id} className="gambol-list-item">
+          <span className="gambol-list-lead">
+            <Icon name="bell" />
+          </span>
+          <div className="gambol-list-body">
+            <span className="gambol-list-title">{describe(a)}</span>
+            {a.effectiveFireDate && a.kind !== "absolute" && <span className="gambol-list-meta">{formatDateTime(a.effectiveFireDate, settings)}</span>}
+          </div>
         </li>
       ))}
     </ul>
@@ -87,7 +99,13 @@ function TaskInspector({ id }: { id: string }) {
   const tags = useMemo(() => byId(tagList), [tagList]);
   const [dropChoice, setDropChoice] = useState(false);
 
-  if (!task) return <p className="p-6 text-center text-muted">{isPending && !isError ? "Loading…" : "This item no longer exists."}</p>;
+  if (!task) {
+    return (
+      <div className="gambol-inspector">
+        <div className="gambol-inspector-empty">{isPending && !isError ? "Loading…" : "This item no longer exists."}</div>
+      </div>
+    );
+  }
 
   const project = task.project;
   const isGroup = !project && task.childCount > 0;
@@ -135,15 +153,15 @@ function TaskInspector({ id }: { id: string }) {
   const folderTree = flattenTree(folders ?? []);
 
   return (
-    <div data-testid="inspector" className="pb-6">
-      <div className="border-b border-line px-4 pb-3 pt-4">
-        <p className="pb-label mb-1.5">{kindLabel(task)}</p>
+    <div data-testid="inspector" className="gambol-inspector">
+      <div className="gambol-inspector-header">
+        <span className="gambol-section-label">{kindLabel(task)}</span>
         <CommitInput
           key={`name-${task.id}`}
           value={task.name}
           label="Title"
           placeholder="Untitled"
-          className="text-base font-semibold"
+          variant="title"
           onCommit={(name) => patch({ name })}
         />
       </div>
@@ -156,7 +174,7 @@ function TaskInspector({ id }: { id: string }) {
             onChange={setProjectStatus}
             options={[
               { value: "active", label: "Active" },
-              { value: "onHold", label: "On Hold" },
+              { value: "onHold", label: "On hold" },
               { value: "completed", label: "Completed" },
               { value: "dropped", label: "Dropped" },
             ]}
@@ -175,12 +193,12 @@ function TaskInspector({ id }: { id: string }) {
         )}
         <button
           type="button"
-          className={`flex min-h-[44px] items-center gap-2 self-start rounded-lg px-2 text-sm ${task.flagged ? "text-flag" : task.effectiveFlagged ? "text-flag/80" : "text-muted"} hover:bg-surface-2`}
+          className={`gambol-btn gambol-btn-quiet gambol-btn-flag pb-self-start${!task.flagged && task.effectiveFlagged ? " pb-flag-inherited" : ""}`}
           aria-pressed={task.flagged}
           onClick={() => patch({ flagged: !task.flagged })}
         >
-          <Icon name="flag" size={18} filled={task.flagged} />
-          {task.flagged ? "Flagged" : task.effectiveFlagged ? "Flag inherited (click to flag)" : "Unflagged"}
+          <Icon name="flag" filled={task.flagged} />
+          {task.flagged ? "Flagged" : task.effectiveFlagged ? "Flag inherited" : "Unflagged"}
         </button>
         {project && (
           <Segmented
@@ -190,7 +208,7 @@ function TaskInspector({ id }: { id: string }) {
             options={[
               { value: "parallel", label: "Parallel" },
               { value: "sequential", label: "Sequential" },
-              { value: "singleActions", label: "Single Actions" },
+              { value: "singleActions", label: "Single actions" },
             ]}
           />
         )}
@@ -206,10 +224,10 @@ function TaskInspector({ id }: { id: string }) {
           />
         )}
         {(project || isGroup) && (
-          <label className="flex min-h-[44px] items-center gap-2 text-sm">
+          <label className="gambol-check">
             <input
               type="checkbox"
-              className="h-5 w-5 accent-[var(--accent)]"
+              className="gambol-checkbox"
               checked={task.completedByChildren}
               onChange={(e) => patch({ completedByChildren: e.target.checked })}
             />
@@ -218,7 +236,7 @@ function TaskInspector({ id }: { id: string }) {
         )}
         {project ? (
           <FieldRow label="Folder">
-            <select className="pb-input" aria-label="Folder" value={project.folderId ?? ""} onChange={(e) => patch({ folderId: e.target.value || null })}>
+            <select className="gambol-input" aria-label="Folder" value={project.folderId ?? ""} onChange={(e) => patch({ folderId: e.target.value || null })}>
               <option value="">No folder</option>
               {folderTree.map(({ item, depth }) => (
                 <option key={item.id} value={item.id}>
@@ -231,15 +249,20 @@ function TaskInspector({ id }: { id: string }) {
         ) : (
           <FieldRow label="Project">
             {projectRecord ? (
-              <div className="flex min-h-[44px] items-center gap-1 rounded-lg border border-line pl-3">
-                <span className="flex-1 truncate text-sm" data-testid="inspector-project">
+              <div className="gambol-input-group">
+                <span className="gambol-input gambol-truncate" data-testid="inspector-project">
                   {projectRecord.task.name}
                 </span>
-                <Link to={`/projects?project=${encodeURIComponent(projectRecord.id)}`} className="pb-icon-btn" aria-label="Go to project" title="Go to project">
-                  <Icon name="arrow-right" size={16} />
+                <Link
+                  to={`/projects?project=${encodeURIComponent(projectRecord.id)}`}
+                  className="gambol-btn gambol-btn-quiet gambol-btn-icon gambol-btn-sm"
+                  aria-label="Go to project"
+                  title="Go to project"
+                >
+                  <Icon name="arrow-right" small />
                 </Link>
-                <button type="button" className="pb-icon-btn" aria-label="Clear project" onClick={() => setProject(null)}>
-                  <Icon name="close" size={16} />
+                <button type="button" className="gambol-btn gambol-btn-quiet gambol-btn-icon gambol-btn-sm" aria-label="Clear project" onClick={() => setProject(null)}>
+                  <Icon name="close" small />
                 </button>
               </div>
             ) : (
@@ -259,19 +282,19 @@ function TaskInspector({ id }: { id: string }) {
 
       <Section title="Tags">
         {task.tagIds.length > 0 && (
-          <ul className="flex flex-wrap gap-1.5" aria-label="Tags">
+          <ul className="gambol-cluster" aria-label="Tags">
             {task.tagIds.map((tid) => {
               const t = tags.get(tid);
               return (
-                <li key={tid} className="flex items-center gap-1 rounded-full bg-accent-soft py-0.5 pl-2.5 pr-1 text-sm">
-                  {t?.name ?? tid}
+                <li key={tid} className="gambol-chip gambol-chip-accent">
+                  <span>{t?.name ?? tid}</span>
                   <button
                     type="button"
-                    className="pb-hit rounded-full p-1"
+                    className="gambol-chip-remove"
                     aria-label={`Remove tag ${t?.name ?? tid}`}
                     onClick={() => void attempt(actions.removeTag(task.id, tid))}
                   >
-                    <Icon name="close" size={12} />
+                    <Icon name="close" small />
                   </button>
                 </li>
               );
@@ -351,16 +374,16 @@ function DropRepeatingDialog({ message, onClose, onChoose }: { message: string; 
       onClose={onClose}
       footer={
         <>
-          <button type="button" className="pb-btn" onClick={() => choose("occurrence")}>
+          <button type="button" className="gambol-btn" onClick={() => choose("occurrence")}>
             Skip this occurrence
           </button>
-          <button type="button" className="pb-btn pb-btn-primary" onClick={() => choose("series")}>
+          <button type="button" className="gambol-btn gambol-btn-danger" onClick={() => choose("series")}>
             Drop completely
           </button>
         </>
       }
     >
-      <p className="p-4 text-sm">{message}</p>
+      <p>{message}</p>
     </Dialog>
   );
 }
@@ -371,8 +394,8 @@ function ReviewSection({ id, project, settings }: { id: string; project: Omit<Pr
     <Section title="Review">
       <ReadOnly label="Last review" value={project.lastReview} settings={settings} />
       <ReviewSchedule id={id} project={project} settings={settings} />
-      <button type="button" className="pb-btn pb-btn-primary self-start" onClick={() => void markReviewedAndAdvance(id, navigate)}>
-        <Icon name="review" size={18} /> Mark Reviewed
+      <button type="button" className="gambol-btn gambol-btn-primary pb-self-start" onClick={() => void markReviewedAndAdvance(id, navigate)}>
+        <Icon name="review" /> Mark reviewed
       </button>
     </Section>
   );
@@ -388,7 +411,13 @@ function MultiInspector({ ids }: { ids: string[] }) {
   const details = useTaskDetails(ids);
   const [dropChoice, setDropChoice] = useState(false);
   const tasks = details.filter((t): t is TaskDetail => !!t);
-  if (tasks.length < ids.length) return <p className="p-6 text-center text-muted">Loading…</p>;
+  if (tasks.length < ids.length) {
+    return (
+      <div className="gambol-inspector">
+        <div className="gambol-inspector-empty">Loading…</div>
+      </div>
+    );
+  }
 
   const same = <K extends keyof TaskDetail>(key: K): TaskDetail[K] | undefined => {
     const first = tasks[0]?.[key];
@@ -416,10 +445,12 @@ function MultiInspector({ ids }: { ids: string[] }) {
   }
 
   return (
-    <div data-testid="inspector-multi" className="pb-6">
-      <div className="border-b border-line px-4 py-4">
-        <p className="pb-label">Multiple selection</p>
-        <p className="mt-1 text-base font-semibold">{ids.length} items selected</p>
+    <div data-testid="inspector-multi" className="gambol-inspector">
+      <div className="gambol-inspector-header">
+        <span className="gambol-section-label">Multiple selection</span>
+        <h2>
+          {ids.length} items selected
+        </h2>
       </div>
       <Section title="Status">
         <Segmented
@@ -435,11 +466,11 @@ function MultiInspector({ ids }: { ids: string[] }) {
         />
         <button
           type="button"
-          className={`flex min-h-[44px] items-center gap-2 self-start rounded-lg px-2 text-sm hover:bg-surface-2 ${flagged ? "text-flag" : "text-muted"}`}
+          className="gambol-btn gambol-btn-quiet gambol-btn-flag pb-self-start"
           aria-pressed={flagged === undefined ? "mixed" : flagged}
           onClick={() => batch({ flagged: !flagged })}
         >
-          <Icon name="flag" size={18} filled={!!flagged} />
+          <Icon name="flag" filled={!!flagged} />
           {flagged === undefined ? "Multiple values" : flagged ? "Flagged" : "Unflagged"}
         </button>
         <FieldRow label="Project">
@@ -448,19 +479,19 @@ function MultiInspector({ ids }: { ids: string[] }) {
       </Section>
       <Section title="Tags">
         {allTagIds.length > 0 && (
-          <ul className="flex flex-wrap gap-1.5" aria-label="Tags">
+          <ul className="gambol-cluster" aria-label="Tags">
             {allTagIds.map((tid) => {
               const onAll = tasks.every((t) => t.tagIds.includes(tid));
               return (
-                <li key={tid} className={`flex items-center gap-1 rounded-full py-0.5 pl-2.5 pr-1 text-sm ${onAll ? "bg-accent-soft" : "border border-dashed border-line"}`}>
-                  {tags.get(tid)?.name ?? tid}
+                <li key={tid} className={`gambol-chip${onAll ? " gambol-chip-accent" : " gambol-chip-partial"}`}>
+                  <span>{tags.get(tid)?.name ?? tid}</span>
                   <button
                     type="button"
-                    className="pb-hit rounded-full p-1"
+                    className="gambol-chip-remove"
                     aria-label={`Remove tag ${tags.get(tid)?.name ?? tid} from all`}
                     onClick={() => void attempt(actions.tagsMany(ids, { remove: [tid] }))}
                   >
-                    <Icon name="close" size={12} />
+                    <Icon name="close" small />
                   </button>
                 </li>
               );

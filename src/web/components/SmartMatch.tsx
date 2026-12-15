@@ -7,11 +7,7 @@ export function Highlight({ text, ranges }: { text: string; ranges: Array<[numbe
   let pos = 0;
   ranges.forEach(([start, end], i) => {
     if (start > pos) parts.push(text.slice(pos, start));
-    parts.push(
-      <mark key={i} className="pb-hl">
-        {text.slice(start, end)}
-      </mark>,
-    );
+    parts.push(<mark key={i}>{text.slice(start, end)}</mark>);
     pos = end;
   });
   if (pos < text.length) parts.push(text.slice(pos));
@@ -57,6 +53,7 @@ export function SmartMatch({
   const exact = items.some((i) => i.name.toLowerCase() === text.trim().toLowerCase());
   const showCreate = !!onCreate && text.trim().length > 0 && !exact;
   const total = matches.length + (showCreate ? 1 : 0);
+  const expanded = open && total > 0;
 
   function choose(index: number) {
     const m = matches[index];
@@ -67,15 +64,15 @@ export function SmartMatch({
   }
 
   return (
-    <div className="relative">
+    <div className="gambol-combobox">
       <input
-        className="pb-input"
+        className="gambol-input"
         role="combobox"
         aria-label={label}
-        aria-expanded={open && total > 0}
+        aria-expanded={expanded}
         aria-controls={listId}
         aria-autocomplete="list"
-        aria-activedescendant={open && total > 0 ? `${listId}-${active}` : undefined}
+        aria-activedescendant={expanded ? `${listId}-${active}` : undefined}
         placeholder={placeholder}
         value={text}
         autoFocus={autoFocus}
@@ -95,7 +92,7 @@ export function SmartMatch({
             e.preventDefault();
             setActive((a) => Math.max(0, a - 1));
           } else if (e.key === "Enter") {
-            if (total > 0 && open) {
+            if (total > 0 && expanded) {
               e.preventDefault();
               e.stopPropagation();
               choose(active);
@@ -106,45 +103,42 @@ export function SmartMatch({
           }
         }}
       />
-      {open && total > 0 && (
-        <ul
-          id={listId}
-          role="listbox"
-          aria-label={`${label} suggestions`}
-          className="pb-scroll absolute inset-x-0 top-full z-10 mt-1 max-h-64 rounded-lg border border-line bg-surface py-1 shadow-pop"
-        >
-          {matches.map((m, i) => (
-            <li
-              key={m.item.id}
-              id={`${listId}-${i}`}
-              role="option"
-              aria-selected={i === active}
-              className={`flex min-h-[44px] cursor-pointer items-center gap-2 px-3 text-sm ${i === active ? "bg-select" : ""}`}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => choose(i)}
-              onMouseEnter={() => setActive(i)}
-            >
-              {m.item.icon}
-              <span className="min-w-0 flex-1 truncate">
-                <Highlight text={m.item.name} ranges={m.ranges} />
-              </span>
-              {m.item.detail && <span className="truncate text-xs text-muted">{m.item.detail}</span>}
-            </li>
-          ))}
-          {showCreate && (
-            <li
-              id={`${listId}-${matches.length}`}
-              role="option"
-              aria-selected={active === matches.length}
-              className={`flex min-h-[44px] cursor-pointer items-center gap-2 px-3 text-sm font-medium text-accent ${active === matches.length ? "bg-select" : ""}`}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => choose(matches.length)}
-              onMouseEnter={() => setActive(matches.length)}
-            >
-              Create “{text.trim()}”
-            </li>
-          )}
-        </ul>
+      {expanded && (
+        <div className="gambol-combobox-popup">
+          <ul id={listId} role="listbox" aria-label={`${label} suggestions`} className="gambol-listbox">
+            {matches.map((m, i) => (
+              <li
+                key={m.item.id}
+                id={`${listId}-${i}`}
+                role="option"
+                aria-selected={i === active}
+                className="gambol-option"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => choose(i)}
+                onMouseEnter={() => setActive(i)}
+              >
+                {m.item.icon}
+                <span>
+                  <Highlight text={m.item.name} ranges={m.ranges} />
+                </span>
+                {m.item.detail && <span className="gambol-option-meta">{m.item.detail}</span>}
+              </li>
+            ))}
+            {showCreate && (
+              <li
+                id={`${listId}-${matches.length}`}
+                role="option"
+                aria-selected={active === matches.length}
+                className="gambol-option gambol-option-create"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => choose(matches.length)}
+                onMouseEnter={() => setActive(matches.length)}
+              >
+                <span>Create “{text.trim()}”</span>
+              </li>
+            )}
+          </ul>
+        </div>
       )}
     </div>
   );

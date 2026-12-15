@@ -89,7 +89,7 @@ describe("built-in perspectives", () => {
       ["P", ["0:inherits"]],
     ]);
     d.setViewOptions("flagged", { grouping: "due" });
-    expect(d.perspectiveContents("flagged").groups.map((g) => g.title)).toEqual(["Tomorrow", "No Due Date"]);
+    expect(d.perspectiveContents("flagged").groups.map((g) => g.title)).toEqual(["Tomorrow", "No due date"]);
     d.setViewOptions("flagged", { grouping: "tagsCombined" });
     expect(d.perspectiveContents("flagged").groups.map((g) => g.title)).toEqual(["T", "Untagged"]);
   });

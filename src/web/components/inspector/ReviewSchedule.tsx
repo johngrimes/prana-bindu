@@ -15,11 +15,11 @@ export function ReviewSchedule({ id, project, settings }: { id: string; project:
   return (
     <>
       <FieldRow label="Every">
-        <div className="flex gap-2">
+        <div className="gambol-row">
           <input
             type="number"
             min={1}
-            className="pb-input w-20"
+            className="gambol-input pb-input-narrow"
             aria-label="Review interval steps"
             value={project.reviewInterval.steps}
             onChange={(e) => {
@@ -28,7 +28,7 @@ export function ReviewSchedule({ id, project, settings }: { id: string; project:
             }}
           />
           <select
-            className="pb-input w-auto"
+            className="gambol-input pb-input-auto"
             aria-label="Review interval unit"
             value={project.reviewInterval.unit}
             onChange={(e) => patch({ reviewInterval: { ...project.reviewInterval, unit: e.target.value as Interval["unit"] } })}

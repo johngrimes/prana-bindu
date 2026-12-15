@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { useNavigate, useParams } from "react-router";
 import type { Perspective } from "../../shared/schemas";
 import { actions, useFolders, usePerspectives, useProjects, useTags } from "../api/queries";
@@ -8,7 +8,7 @@ import { toast } from "../components/Toasts";
 import { Workspace } from "../components/Workspace";
 import { newId } from "../lib/drafts";
 import { flattenTree } from "../lib/entities";
-import { sortPerspectives } from "../lib/perspectives";
+import { CATEGORY_HEXES, categoryOfColor, categoryToken, sortPerspectives } from "../lib/perspectives";
 import {
   BOOLEAN_RULES,
   DATE_CONDITIONS,
@@ -28,8 +28,6 @@ import {
   type Rule,
   type RuleKind,
 } from "../lib/rules";
-
-const COLORS = ["#4f6fd1", "#3f8a6b", "#c4372f", "#e08a12", "#8a5cb8", "#2f5d62", "#b5487a", "#56707d", "#7a6a52", "#1f8fb5"];
 
 type Aggregation = Perspective["aggregation"];
 type Presentation = Perspective["presentation"];
@@ -51,7 +49,7 @@ function toDraft(p: Perspective): Draft {
 function Select<T extends string | number>({ value, onChange, options, label, className = "" }: { value: T; onChange: (v: T) => void; options: Array<[T, string]>; label: string; className?: string }) {
   return (
     <select
-      className={`pb-input w-auto ${className}`}
+      className={`gambol-input pb-input-auto ${className}`}
       aria-label={label}
       value={String(value)}
       onChange={(e) => {
@@ -70,19 +68,23 @@ function Select<T extends string | number>({ value, onChange, options, label, cl
 
 function IdChecklist({ label, items, selected, onChange }: { label: string; items: Array<{ id: string; name: string; depth: number; icon: string }>; selected: string[]; onChange: (ids: string[]) => void }) {
   return (
-    <fieldset className="pb-scroll max-h-56 rounded-lg border border-line p-1">
-      <legend className="sr-only">{label}</legend>
-      {items.length === 0 && <p className="p-2 text-sm text-muted">Nothing to choose from.</p>}
+    <fieldset className="gambol-fieldset pb-checklist">
+      <legend className="gambol-visually-hidden">{label}</legend>
+      {items.length === 0 && <p className="gambol-muted">Nothing to choose from.</p>}
       {items.map((i) => (
-        <label key={i.id} className="flex min-h-[44px] items-center gap-2 rounded px-2 text-sm hover:bg-surface-2 md:min-h-[36px]" style={{ paddingLeft: 8 + i.depth * 14 }}>
+        <label
+          key={i.id}
+          className="gambol-check"
+          style={{ paddingInlineStart: `calc(var(--space-2) + ${Math.min(i.depth, 6)} * var(--space-4))` }}
+        >
           <input
             type="checkbox"
-            className="h-4 w-4 accent-[var(--accent)]"
+            className="gambol-checkbox"
             checked={selected.includes(i.id)}
             onChange={(e) => onChange(e.target.checked ? [...selected, i.id] : selected.filter((x) => x !== i.id))}
           />
-          <Icon name={i.icon} size={14} className="text-muted" />
-          {i.name}
+          <Icon name={i.icon} small />
+          <span>{i.name}</span>
         </label>
       ))}
     </fieldset>
@@ -147,23 +149,46 @@ function RuleParams({ rule, onChange }: { rule: Rule; onChange: (r: Rule) => voi
         set({ actionDateField: field, [cond]: cond === "actionDateIsInThePast" ? { relativeBeforeAmount: a, relativeComponent: c } : { relativeAfterAmount: a, relativeComponent: c } });
       const spec = (key: string) => String((r[key] as { dynamic?: string } | undefined)?.dynamic ?? "");
       return (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="gambol-cluster">
           <Select label="Date field" value={field} onChange={(f) => set(buildDateRule(f, cond, r))} options={DATE_FIELDS.map((f) => [f, `${f[0]?.toUpperCase()}${f.slice(1)} date`])} />
           <Select<DateCondition> label="Date condition" value={cond} onChange={(c) => set(buildDateRule(field, c, r))} options={DATE_CONDITIONS.map((c) => [c.key, c.label])} />
           {(cond === "actionDateIsInThePast" || cond === "actionDateIsInTheNext") && (
             <>
-              <input type="number" min={1} className="pb-input w-20" aria-label="Amount" value={amount} onChange={(e) => setRel(Math.max(1, Number(e.target.value) || 1), component)} />
+              <input
+                type="number"
+                min={1}
+                className="gambol-input pb-input-narrow"
+                aria-label="Amount"
+                value={amount}
+                onChange={(e) => setRel(Math.max(1, Number(e.target.value) || 1), component)}
+              />
               <Select label="Unit" value={component} onChange={(c) => setRel(amount, c)} options={["hour", "day", "week", "month", "year"].map((u) => [u, `${u}s`])} />
             </>
           )}
           {cond === "actionDateIsOnDateSpec" && (
-            <input className="pb-input w-40" aria-label="Date" placeholder="e.g. today, dec 25" value={spec("actionDateIsOnDateSpec")} onChange={(e) => set({ ...r, actionDateIsOnDateSpec: { dynamic: e.target.value } })} />
+            <input
+              className="gambol-input pb-input-auto"
+              aria-label="Date"
+              placeholder="e.g. today, dec 25"
+              value={spec("actionDateIsOnDateSpec")}
+              onChange={(e) => set({ ...r, actionDateIsOnDateSpec: { dynamic: e.target.value } })}
+            />
           )}
           {cond === "between" && (
             <>
-              <input className="pb-input w-32" aria-label="From date" value={spec("actionDateIsAfterDateSpec")} onChange={(e) => set({ ...r, actionDateIsAfterDateSpec: { dynamic: e.target.value } })} />
-              <span className="text-sm">and</span>
-              <input className="pb-input w-32" aria-label="To date" value={spec("actionDateIsBeforeDateSpec")} onChange={(e) => set({ ...r, actionDateIsBeforeDateSpec: { dynamic: e.target.value } })} />
+              <input
+                className="gambol-input pb-input-auto"
+                aria-label="From date"
+                value={spec("actionDateIsAfterDateSpec")}
+                onChange={(e) => set({ ...r, actionDateIsAfterDateSpec: { dynamic: e.target.value } })}
+              />
+              <span>and</span>
+              <input
+                className="gambol-input pb-input-auto"
+                aria-label="To date"
+                value={spec("actionDateIsBeforeDateSpec")}
+                onChange={(e) => set({ ...r, actionDateIsBeforeDateSpec: { dynamic: e.target.value } })}
+              />
             </>
           )}
         </div>
@@ -228,7 +253,7 @@ function RuleParams({ rule, onChange }: { rule: Rule; onChange: (r: Rule) => voi
     case "search":
       return (
         <input
-          className="pb-input"
+          className="gambol-input"
           aria-label="Search terms"
           placeholder="Terms, separated by commas"
           defaultValue={Array.isArray(r.actionMatchingSearch) ? (r.actionMatchingSearch as string[]).join(", ") : ""}
@@ -249,7 +274,7 @@ function RuleParams({ rule, onChange }: { rule: Rule; onChange: (r: Rule) => voi
 
 function RuleList({ rules, path, onRules, depth }: { rules: Rule[]; path: number[]; onRules: (fn: (rules: Rule[]) => Rule[]) => void; depth: number }) {
   return (
-    <ol className="flex flex-col gap-2">
+    <ol className="gambol-stack gambol-gap-sm">
       {rules.map((rule, i) => (
         <RuleNode key={`${path.join(".")}.${i}`} rule={rule} path={[...path, i]} onRules={onRules} depth={depth} first={i === 0} last={i === rules.length - 1} />
       ))}
@@ -260,7 +285,7 @@ function RuleList({ rules, path, onRules, depth }: { rules: Rule[]; path: number
 function AddRule({ onAdd, label = "Add rule" }: { onAdd: (r: Rule) => void; label?: string }) {
   return (
     <select
-      className="pb-input w-auto self-start text-sm text-accent"
+      className="gambol-input pb-input-auto pb-self-start"
       aria-label={label}
       value=""
       onChange={(e) => {
@@ -283,66 +308,74 @@ function RuleNode({ rule, path, onRules, depth, first, last }: { rule: Rule; pat
   const r = inner(rule);
   const replace = (next: Rule | null) => onRules((rules) => updateAt(rules, path, () => next));
   return (
-    <li data-testid="rule" data-rule-kind={kind} className={`rounded-xl border border-line p-3 ${depth > 0 ? "bg-surface-2/40" : "bg-surface"} ${disabled ? "opacity-55" : ""}`}>
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 text-sm">
-          <input type="checkbox" className="h-5 w-5 accent-[var(--accent)]" checked={!disabled} onChange={(e) => replace(setEnabled(rule, e.target.checked))} aria-label="Rule enabled" />
-        </label>
-        {kind === "unknown" ? (
-          <span className="flex-1 text-sm text-muted">Unsupported rule (kept)</span>
-        ) : (
-          <select
-            className="pb-input w-auto"
-            aria-label="Rule type"
-            value={kind}
-            onChange={(e) => replace(replaceInner(rule, defaultRule(e.target.value as Exclude<RuleKind, "unknown">)))}
-          >
-            {RULE_KIND_LABELS.map((k) => (
-              <option key={k.kind} value={k.kind}>
-                {k.label}
-              </option>
-            ))}
-          </select>
+    <li data-testid="rule" data-rule-kind={kind} className={`gambol-card gambol-card-flat${disabled ? " pb-disabled" : ""}`}>
+      <div className="gambol-card-body">
+        <div className="gambol-cluster">
+          <label className="gambol-check pb-rule-toggle">
+            <input
+              type="checkbox"
+              className="gambol-checkbox"
+              checked={!disabled}
+              onChange={(e) => replace(setEnabled(rule, e.target.checked))}
+              aria-label="Rule enabled"
+            />
+          </label>
+          {kind === "unknown" ? (
+            <span className="gambol-muted">Unsupported rule (kept)</span>
+          ) : (
+            <select
+              className="gambol-input pb-input-auto"
+              aria-label="Rule type"
+              value={kind}
+              onChange={(e) => replace(replaceInner(rule, defaultRule(e.target.value as Exclude<RuleKind, "unknown">)))}
+            >
+              {RULE_KIND_LABELS.map((k) => (
+                <option key={k.kind} value={k.kind}>
+                  {k.label}
+                </option>
+              ))}
+            </select>
+          )}
+          {kind === "group" && (
+            <Select
+              label="Group matches"
+              value={String(r.aggregateType ?? "any") as Aggregation}
+              onChange={(v) => replace(replaceInner(rule, { ...r, aggregateType: v }))}
+              options={[
+                ["all", "All of"],
+                ["any", "Any of"],
+                ["none", "None of"],
+              ]}
+            />
+          )}
+          <span className="gambol-push" />
+          <button type="button" className="gambol-btn gambol-btn-quiet gambol-btn-icon gambol-btn-sm" aria-label="Move rule up" disabled={first} onClick={() => onRules((rules) => moveAt(rules, path, -1))}>
+            <Icon name="arrow-up" />
+          </button>
+          <button type="button" className="gambol-btn gambol-btn-quiet gambol-btn-icon gambol-btn-sm" aria-label="Move rule down" disabled={last} onClick={() => onRules((rules) => moveAt(rules, path, 1))}>
+            <Icon name="arrow-down" />
+          </button>
+          <button type="button" className="gambol-btn gambol-btn-danger-quiet gambol-btn-icon gambol-btn-sm" aria-label="Remove rule" onClick={() => replace(null)}>
+            <Icon name="trash" />
+          </button>
+        </div>
+        {kind !== "group" && kind !== "unknown" && (
+          <div>
+            <RuleParams rule={rule} onChange={(next) => replace(next)} />
+          </div>
         )}
         {kind === "group" && (
-          <Select
-            label="Group matches"
-            value={String(r.aggregateType ?? "any") as Aggregation}
-            onChange={(v) => replace(replaceInner(rule, { ...r, aggregateType: v }))}
-            options={[
-              ["all", "All of"],
-              ["any", "Any of"],
-              ["none", "None of"],
-            ]}
-          />
+          <div className="gambol-stack pb-rule-group">
+            <RuleList rules={Array.isArray(r.aggregateRules) ? (r.aggregateRules as Rule[]) : []} path={path} onRules={onRules} depth={depth + 1} />
+            <AddRule
+              label="Add rule to group"
+              onAdd={(child) =>
+                replace(replaceInner(rule, { ...r, aggregateRules: [...(Array.isArray(r.aggregateRules) ? (r.aggregateRules as Rule[]) : []), child] }))
+              }
+            />
+          </div>
         )}
-        <span className="flex-1" />
-        <button type="button" className="pb-icon-btn" aria-label="Move rule up" disabled={first} onClick={() => onRules((rules) => moveAt(rules, path, -1))}>
-          <Icon name="arrow-up" size={16} />
-        </button>
-        <button type="button" className="pb-icon-btn" aria-label="Move rule down" disabled={last} onClick={() => onRules((rules) => moveAt(rules, path, 1))}>
-          <Icon name="arrow-down" size={16} />
-        </button>
-        <button type="button" className="pb-icon-btn hover:text-danger" aria-label="Remove rule" onClick={() => replace(null)}>
-          <Icon name="trash" size={16} />
-        </button>
       </div>
-      {kind !== "group" && kind !== "unknown" && (
-        <div className="mt-2">
-          <RuleParams rule={rule} onChange={(next) => replace(next)} />
-        </div>
-      )}
-      {kind === "group" && (
-        <div className="mt-3 flex flex-col gap-2 border-l-2 border-accent/40 pl-3">
-          <RuleList rules={Array.isArray(r.aggregateRules) ? (r.aggregateRules as Rule[]) : []} path={path} onRules={onRules} depth={depth + 1} />
-          <AddRule
-            label="Add rule to group"
-            onAdd={(child) =>
-              replace(replaceInner(rule, { ...r, aggregateRules: [...(Array.isArray(r.aggregateRules) ? (r.aggregateRules as Rule[]) : []), child] }))
-            }
-          />
-        </div>
-      )}
     </li>
   );
 }
@@ -351,9 +384,9 @@ function RuleNode({ rule, path, onRules, depth, first, last }: { rule: Rule; pat
 const NEW_PERSPECTIVE: Perspective = {
   id: "new",
   builtin: false,
-  name: "New Perspective",
+  name: "New perspective",
   icon: "layers",
-  color: "#4f6fd1",
+  color: CATEGORY_HEXES[5],
   favorite: true,
   rank: 0,
   aggregation: "all",
@@ -367,12 +400,31 @@ export function PerspectiveEditorPage() {
   const { data: perspectives } = usePerspectives();
   if (id === "new") return <PerspectiveEditor key="new" perspective={NEW_PERSPECTIVE} perspectives={perspectives ?? []} isNew />;
   const perspective = perspectives?.find((p) => p.id === id);
-  if (!perspectives) return <p className="p-8 text-center text-muted">Loading…</p>;
-  if (!perspective) return <p className="p-8 text-center text-muted">Perspective not found.</p>;
+  if (!perspectives) {
+    return (
+      <Workspace title="Loading…" icon="layers" inspector={false} canCleanUp={false} canCreate={false} canReorder={false}>
+        <div className="gambol-empty" aria-busy="true">
+          <span className="gambol-spinner" aria-hidden="true" />
+          <p className="gambol-empty-text">Loading…</p>
+        </div>
+      </Workspace>
+    );
+  }
+  if (!perspective) {
+    return (
+      <Workspace title="Perspective not found" icon="layers" inspector={false} canCleanUp={false} canCreate={false} canReorder={false}>
+        <div className="gambol-empty">
+          <p className="gambol-empty-text">Perspective not found.</p>
+        </div>
+      </Workspace>
+    );
+  }
   if (perspective.builtin) {
     return (
       <Workspace title={perspective.name} icon="layers" inspector={false} canCleanUp={false} canCreate={false} canReorder={false}>
-        <p className="p-8 text-center text-muted">Built-in perspectives cannot be edited.</p>
+        <div className="gambol-empty">
+          <p className="gambol-empty-text">Built-in perspectives cannot be edited.</p>
+        </div>
       </Workspace>
     );
   }
@@ -423,147 +475,160 @@ function PerspectiveEditor({ perspective, perspectives, isNew = false }: { persp
 
   const presentation = draft.presentation;
   const setPresentation = (patch: Partial<Presentation>) => update({ presentation: { ...presentation, ...patch } });
+  const selectedCategory = categoryOfColor(draft.color);
+  const colourToken = categoryToken(selectedCategory);
 
   return (
-    <Workspace title={`Edit “${perspective.name}”`} icon={draft.icon} color={draft.color ?? undefined} inspector={false} canCleanUp={false} canCreate={false} canReorder={false}>
+    <Workspace title={`Edit “${perspective.name}”`} icon={draft.icon} color={colourToken} inspector={false} canCleanUp={false} canCreate={false} canReorder={false}>
       <form
-        className="mx-auto flex max-w-2xl flex-col gap-6 p-4 pb-24"
+        className="gambol-page gambol-page-narrow"
         onSubmit={(e) => {
           e.preventDefault();
           save();
         }}
       >
-        <section className="flex flex-col gap-3">
-          <label className="flex flex-col gap-1">
-            <span className="pb-label">Name</span>
-            <input className="pb-input text-base" value={draft.name} onChange={(e) => update({ name: e.target.value })} required aria-label="Perspective name" />
-          </label>
-          <div>
-            <span className="pb-label">Icon</span>
-            <div role="radiogroup" aria-label="Icon" className="mt-1 flex flex-wrap gap-1">
-              {PERSPECTIVE_ICONS.map((icon) => (
-                <button
-                  key={icon}
-                  type="button"
-                  role="radio"
-                  aria-checked={draft.icon === icon}
-                  aria-label={icon}
-                  onClick={() => update({ icon })}
-                  className={`flex h-11 w-11 items-center justify-center rounded-lg border ${draft.icon === icon ? "border-accent bg-accent-soft" : "border-line"}`}
-                  style={{ color: draft.color ?? undefined }}
-                >
-                  <Icon name={icon} />
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <span className="pb-label">Colour</span>
-            <div role="radiogroup" aria-label="Colour" className="mt-1 flex flex-wrap items-center gap-1.5">
-              {COLORS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  role="radio"
-                  aria-checked={draft.color === c}
-                  aria-label={c}
-                  onClick={() => update({ color: c })}
-                  className={`h-11 w-11 rounded-full border-2 ${draft.color === c ? "border-fg" : "border-transparent"}`}
-                  style={{ background: c }}
+        <section className="gambol-card" aria-label="Perspective">
+          <div className="gambol-card-body">
+            <div className="gambol-stack">
+              <div className="gambol-field">
+                <label className="gambol-label" htmlFor="pb-perspective-name">
+                  Name
+                </label>
+                <input
+                  id="pb-perspective-name"
+                  className="gambol-input"
+                  value={draft.name}
+                  onChange={(e) => update({ name: e.target.value })}
+                  required
+                  aria-label="Perspective name"
                 />
-              ))}
-              <input type="color" aria-label="Custom colour" className="h-11 w-12 cursor-pointer rounded border border-line bg-transparent md:h-10" value={draft.color ?? "#4f6fd1"} onChange={(e) => update({ color: e.target.value })} />
+              </div>
+              <fieldset className="gambol-tiles" style={{ "--gambol-tint": colourToken } as CSSProperties}>
+                <legend className="gambol-section-label">Icon</legend>
+                {PERSPECTIVE_ICONS.map((icon) => (
+                  <label key={icon} className="gambol-tile">
+                    <input type="radio" name="pb-perspective-icon" aria-label={icon} checked={draft.icon === icon} onChange={() => update({ icon })} />
+                    <Icon name={icon} />
+                  </label>
+                ))}
+              </fieldset>
+              <fieldset className="gambol-swatches">
+                <legend className="gambol-section-label">Colour</legend>
+                {CATEGORY_HEXES.map((hex, index) => (
+                  <input
+                    key={hex}
+                    type="radio"
+                    name="pb-perspective-colour"
+                    className="gambol-swatch"
+                    aria-label={`Colour ${index + 1}`}
+                    style={{ "--gambol-swatch": categoryToken(index + 1) } as CSSProperties}
+                    checked={selectedCategory === index + 1}
+                    onChange={() => update({ color: hex })}
+                  />
+                ))}
+              </fieldset>
+              <label className="gambol-check">
+                <input type="checkbox" className="gambol-checkbox" checked={draft.favorite} onChange={(e) => update({ favorite: e.target.checked })} />
+                <Icon name="star" filled={draft.favorite} />
+                Show in the perspectives bar (favourite)
+              </label>
             </div>
           </div>
-          <label className="flex min-h-[44px] items-center gap-2">
-            <input type="checkbox" className="h-5 w-5 accent-[var(--accent)]" checked={draft.favorite} onChange={(e) => update({ favorite: e.target.checked })} />
-            <Icon name="star" size={18} filled={draft.favorite} className="text-gold" />
-            Show in the perspectives bar (favourite)
-          </label>
         </section>
 
-        <section className="flex flex-col gap-3" aria-label="Rules">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-base font-semibold">Actions matching</h2>
-            <Select<Aggregation>
-              label="Top-level aggregation"
-              value={draft.aggregation}
-              onChange={(aggregation) => update({ aggregation })}
-              options={[
-                ["all", "all"],
-                ["any", "any"],
-                ["none", "none"],
-              ]}
-            />
-            <span className="text-base font-semibold">of these rules</span>
+        <section className="gambol-card" aria-label="Rules">
+          <div className="gambol-card-body">
+            <div className="gambol-stack">
+              <div className="gambol-cluster">
+                <h2 className="gambol-card-title">Actions matching</h2>
+                <Select<Aggregation>
+                  label="Top-level aggregation"
+                  value={draft.aggregation}
+                  onChange={(aggregation) => update({ aggregation })}
+                  options={[
+                    ["all", "all"],
+                    ["any", "any"],
+                    ["none", "none"],
+                  ]}
+                />
+                <span>of these rules</span>
+              </div>
+              {draft.rules.length === 0 && <p className="gambol-muted">No rules: the perspective shows all remaining actions.</p>}
+              <RuleList rules={draft.rules} path={[]} onRules={onRules} depth={0} />
+              <AddRule onAdd={(r) => update({ rules: [...draft.rules, r] })} />
+            </div>
           </div>
-          {draft.rules.length === 0 && <p className="text-sm text-muted">No rules: the perspective shows all remaining actions.</p>}
-          <RuleList rules={draft.rules} path={[]} onRules={onRules} depth={0} />
-          <AddRule onAdd={(r) => update({ rules: [...draft.rules, r] })} />
         </section>
 
-        <section className="grid gap-3 sm:grid-cols-2" aria-label="Presentation">
-          <label className="flex flex-col gap-1">
-            <span className="pb-label">Layout</span>
-            <Select label="Layout" value={presentation.layout} onChange={(layout) => setPresentation({ layout })} options={[["projects", "Projects hierarchy"], ["flat", "Individual actions"]]} />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="pb-label">Sidebar</span>
-            <Select label="Sidebar" value={presentation.sidebar} onChange={(sidebar) => setPresentation({ sidebar })} options={[["projects", "Projects"], ["tags", "Tags"], ["none", "None"]]} />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="pb-label">Group by</span>
-            <Select
-              label="Group by"
-              value={presentation.grouping}
-              onChange={(grouping) => setPresentation({ grouping })}
-              options={[
-                ["none", "None"],
-                ["tag", "Tag"],
-                ["tagsCombined", "Tags (combined)"],
-                ["project", "Project"],
-                ["folder", "Folder"],
-                ["due", "Due date"],
-                ["defer", "Defer date"],
-                ["planned", "Planned date"],
-                ["completed", "Completed date"],
-                ["dropped", "Dropped date"],
-                ["added", "Added date"],
-                ["changed", "Changed date"],
-                ["flagged", "Flagged"],
-              ]}
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="pb-label">Sort by</span>
-            <Select
-              label="Sort by"
-              value={presentation.sorting}
-              onChange={(sorting) => setPresentation({ sorting })}
-              options={[
-                ["manual", "Manual"],
-                ["due", "Due"],
-                ["defer", "Defer"],
-                ["planned", "Planned"],
-                ["completed", "Completed"],
-                ["added", "Added"],
-                ["changed", "Changed"],
-                ["flagged", "Flagged"],
-                ["duration", "Duration"],
-                ["name", "Name"],
-              ]}
-            />
-          </label>
+        <section className="gambol-card" aria-label="Presentation">
+          <div className="gambol-card-header">
+            <h2 className="gambol-card-title">Presentation</h2>
+          </div>
+          <div className="gambol-card-body">
+            <div className="gambol-form-row">
+              <div className="gambol-field">
+                <label className="gambol-label">Layout</label>
+                <Select label="Layout" value={presentation.layout} onChange={(layout) => setPresentation({ layout })} options={[["projects", "Projects hierarchy"], ["flat", "Individual actions"]]} />
+              </div>
+              <div className="gambol-field">
+                <label className="gambol-label">Sidebar</label>
+                <Select label="Sidebar" value={presentation.sidebar} onChange={(sidebar) => setPresentation({ sidebar })} options={[["projects", "Projects"], ["tags", "Tags"], ["none", "None"]]} />
+              </div>
+              <div className="gambol-field">
+                <label className="gambol-label">Group by</label>
+                <Select
+                  label="Group by"
+                  value={presentation.grouping}
+                  onChange={(grouping) => setPresentation({ grouping })}
+                  options={[
+                    ["none", "None"],
+                    ["tag", "Tag"],
+                    ["tagsCombined", "Tags (combined)"],
+                    ["project", "Project"],
+                    ["folder", "Folder"],
+                    ["due", "Due date"],
+                    ["defer", "Defer date"],
+                    ["planned", "Planned date"],
+                    ["completed", "Completed date"],
+                    ["dropped", "Dropped date"],
+                    ["added", "Added date"],
+                    ["changed", "Changed date"],
+                    ["flagged", "Flagged"],
+                  ]}
+                />
+              </div>
+              <div className="gambol-field">
+                <label className="gambol-label">Sort by</label>
+                <Select
+                  label="Sort by"
+                  value={presentation.sorting}
+                  onChange={(sorting) => setPresentation({ sorting })}
+                  options={[
+                    ["manual", "Manual"],
+                    ["due", "Due"],
+                    ["defer", "Defer"],
+                    ["planned", "Planned"],
+                    ["completed", "Completed"],
+                    ["added", "Added"],
+                    ["changed", "Changed"],
+                    ["flagged", "Flagged"],
+                    ["duration", "Duration"],
+                    ["name", "Name"],
+                  ]}
+                />
+              </div>
+            </div>
+          </div>
         </section>
 
-        <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] flex flex-wrap gap-2 rounded-xl border border-line bg-surface/95 p-2 shadow-pop backdrop-blur md:bottom-2">
-          <button type="submit" className="pb-btn pb-btn-primary" disabled={!dirty}>
+        <div className="pb-editor-actions">
+          <button type="submit" className="gambol-btn gambol-btn-primary" disabled={!dirty}>
             Save
           </button>
           {isNew ? (
             <button
               type="button"
-              className="pb-btn"
+              className="gambol-btn"
               onClick={() => {
                 // react-router records the in-app history index; a directly opened editor has nowhere to go back to.
                 const state: unknown = window.history.state;
@@ -576,21 +641,21 @@ function PerspectiveEditor({ perspective, perspectives, isNew = false }: { persp
             </button>
           ) : (
             <>
-              <button type="button" className="pb-btn" onClick={() => navigate(`/perspectives/${encodeURIComponent(id)}`)}>
+              <button type="button" className="gambol-btn" onClick={() => navigate(`/perspectives/${encodeURIComponent(id)}`)}>
                 View
               </button>
-              <button type="button" className="pb-btn" onClick={duplicate}>
-                <Icon name="duplicate" size={16} /> Duplicate
+              <button type="button" className="gambol-btn" onClick={duplicate}>
+                <Icon name="duplicate" /> Duplicate
               </button>
-              <button type="button" className="pb-btn" aria-label="Move perspective up" onClick={() => reorder(-1)}>
-                <Icon name="arrow-up" size={16} />
+              <button type="button" className="gambol-btn gambol-btn-icon" aria-label="Move perspective up" onClick={() => reorder(-1)}>
+                <Icon name="arrow-up" />
               </button>
-              <button type="button" className="pb-btn" aria-label="Move perspective down" onClick={() => reorder(1)}>
-                <Icon name="arrow-down" size={16} />
+              <button type="button" className="gambol-btn gambol-btn-icon" aria-label="Move perspective down" onClick={() => reorder(1)}>
+                <Icon name="arrow-down" />
               </button>
-              <span className="flex-1" />
-              <button type="button" className="pb-btn pb-btn-danger" onClick={() => setConfirmDelete(true)}>
-                <Icon name="trash" size={16} /> Delete
+              <span className="gambol-push" />
+              <button type="button" className="gambol-btn gambol-btn-danger" onClick={() => setConfirmDelete(true)}>
+                <Icon name="trash" /> Delete
               </button>
             </>
           )}
@@ -599,27 +664,28 @@ function PerspectiveEditor({ perspective, perspectives, isNew = false }: { persp
       {confirmDelete && (
         <Dialog
           title="Delete perspective?"
+          role="alertdialog"
           onClose={() => setConfirmDelete(false)}
           footer={
             <>
-              <button type="button" className="pb-btn" onClick={() => setConfirmDelete(false)}>
+              <button type="button" className="gambol-btn" onClick={() => setConfirmDelete(false)}>
                 Cancel
               </button>
               <button
                 type="button"
-                className="pb-btn bg-danger text-white"
+                className="gambol-btn gambol-btn-danger"
                 onClick={() => {
                   setConfirmDelete(false);
                   void actions.deletePerspective(id);
                   navigate("/");
                 }}
               >
-                Delete
+                Delete perspective
               </button>
             </>
           }
         >
-          <p className="p-4 text-sm">“{perspective.name}” will be deleted. You can undo this.</p>
+          <p>“{perspective.name}” will be deleted. You can undo this.</p>
         </Dialog>
       )}
     </Workspace>

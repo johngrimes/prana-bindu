@@ -1,77 +1,20 @@
-@import "tailwindcss";
+/*
+ * prana-bindu project styles. Every value comes from Gambol tokens.
+ * Copyright © 2026, John Grimes.
+ */
 
-@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
-
-:root {
-  --bg: #f7f6f2;
-  --surface: #ffffff;
-  --surface-2: #efede6;
-  --surface-3: #e4e1d7;
-  --text: #1d2125;
-  --muted: #6b6f74;
-  --faint: #9a9da1;
-  --border: #dedbd2;
-  --accent: #2f5d62;
-  --accent-soft: #dcebe9;
-  --accent-text: #ffffff;
-  --gold: #e9a23b;
-  --danger: #c4372f;
-  --danger-soft: #f8dedb;
-  --warn: #c66b12;
-  --warn-soft: #fae7d2;
-  --flag: #e08a12;
-  --select: #d9e8f2;
-  --select-strong: #bcd5e6;
-  --shadow: 0 8px 28px rgb(20 22 26 / 0.16);
-  color-scheme: light;
+/*
+ * prana-bindu requires touch targets of the standard control size everywhere
+ * (docs/spec.md §12), so the small control size follows it.
+ */
+@media (pointer: coarse) {
+  :root:not([data-density="compact"]) {
+    --size-control-sm: var(--size-control);
+  }
 }
 
-[data-theme="dark"] {
-  --bg: #14161a;
-  --surface: #1c1f24;
-  --surface-2: #24282e;
-  --surface-3: #30353c;
-  --text: #e9e7e1;
-  --muted: #a1a5ab;
-  --faint: #737880;
-  --border: #33383f;
-  --accent: #6fb3b0;
-  --accent-soft: #23393a;
-  --accent-text: #0f1214;
-  --gold: #f0b65a;
-  --danger: #ff6b5f;
-  --danger-soft: #3d2120;
-  --warn: #f29a45;
-  --warn-soft: #3b2a19;
-  --flag: #f2a33a;
-  --select: #22364a;
-  --select-strong: #2c4863;
-  --shadow: 0 8px 28px rgb(0 0 0 / 0.5);
-  color-scheme: dark;
-}
-
-@theme inline {
-  --color-bg: var(--bg);
-  --color-surface: var(--surface);
-  --color-surface-2: var(--surface-2);
-  --color-surface-3: var(--surface-3);
-  --color-fg: var(--text);
-  --color-muted: var(--muted);
-  --color-faint: var(--faint);
-  --color-line: var(--border);
-  --color-accent: var(--accent);
-  --color-accent-soft: var(--accent-soft);
-  --color-on-accent: var(--accent-text);
-  --color-gold: var(--gold);
-  --color-danger: var(--danger);
-  --color-danger-soft: var(--danger-soft);
-  --color-warn: var(--warn);
-  --color-warn-soft: var(--warn-soft);
-  --color-flag: var(--flag);
-  --color-select: var(--select);
-  --color-select-strong: var(--select-strong);
-  --shadow-pop: var(--shadow);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+:root[data-density="touch"] {
+  --size-control-sm: var(--size-control);
 }
 
 html,
@@ -81,234 +24,243 @@ body,
 }
 
 body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--text);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-  -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
 }
 
-button,
-[role="button"] {
-  cursor: pointer;
+/* The shell column holds the optional time-zone banner above the workspace. */
+.pb-root {
+  height: 100dvh;
 }
 
-button:disabled {
-  cursor: default;
+.pb-root > .gambol-workspace {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
 }
 
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+/* Scrolling a row into view leaves it clear of the sticky top bar and phone tab bar. */
+.gambol-workspace-main {
+  scroll-padding-block-start: calc(var(--size-topbar) + var(--safe-top));
 }
 
-input,
-textarea,
-select {
-  color: inherit;
-  font: inherit;
+@media (max-width: 48rem) {
+  .gambol-workspace-main {
+    scroll-padding-block-end: calc(var(--size-bottombar) + var(--safe-bottom));
+  }
 }
 
-/* Component classes live in the components layer so Tailwind utilities (e.g. md:hidden) can override them. */
-@layer components {
-.pb-input {
-  width: 100%;
-  min-height: 44px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  border-radius: 8px;
-  padding: 6px 10px;
+/* The outline keeps its rows full width and lets the main column scroll it with its bottom padding. */
+.pb-outline {
+  display: flex;
+  flex-direction: column;
 }
 
-.pb-input:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+/* Keep the reorder grip at the trailing edge of the row. */
+.gambol-tree-content {
+  padding-inline-end: var(--space-1);
 }
 
-.pb-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  font-weight: 500;
-  white-space: nowrap;
+.gambol-tree-group[data-drop="inside"] {
+  background: var(--color-accent-subtle);
+  box-shadow: inset 0 0 0 var(--border-width-strong) var(--color-accent);
 }
 
-.pb-btn:hover:not(:disabled) {
-  background: var(--surface-2);
+.pb-tree-project-head {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: var(--z-sticky);
 }
 
-.pb-btn:disabled {
-  opacity: 0.5;
+.pb-tree-glyph {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--size-target);
+  height: var(--size-target);
+  margin-block: calc((var(--size-row) - var(--size-target)) / 2);
+  color: var(--color-text-muted);
 }
 
-.pb-btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
+.pb-flag-inherited {
+  color: color-mix(in srgb, var(--color-flag) 70%, transparent);
 }
 
-.pb-btn-primary:hover:not(:disabled) {
-  background: var(--accent);
-  filter: brightness(1.08);
+/* Mobile inspector fills the screen only on phones. */
+.pb-mobile-inspector {
+  display: none;
 }
 
-.pb-btn-danger {
-  color: var(--danger);
+@media (max-width: 48rem) {
+  .pb-mobile-inspector[data-state="open"] {
+    display: flex;
+  }
 }
 
-.pb-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
-  border-radius: 10px;
-  color: var(--muted);
+/* Fixed portal anchors paint above the workspace (which creates its own layers). */
+.pb-popover-anchor {
+  z-index: var(--z-overlay);
 }
 
-.pb-icon-btn:hover:not(:disabled) {
-  background: var(--surface-2);
-  color: var(--text);
+/* Popover scrim catches taps outside the phone bottom-sheet form. */
+.pb-popover-scrim {
+  display: none;
 }
 
-.pb-icon-btn:disabled {
-  opacity: 0.35;
+@media (max-width: 48rem) {
+  .pb-popover-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-overlay);
+    display: block;
+  }
 }
 
-/* Natural width, left aligned: never stretched by a flex-column or grid parent. */
-.pb-seg {
-  display: inline-flex;
+/* Small layout helpers that Gambol does not provide. */
+.pb-self-start {
   align-self: flex-start;
-  justify-self: start;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  overflow: hidden;
-  flex-wrap: wrap;
 }
 
-.pb-seg > button {
-  min-height: 44px;
-  padding: 0 12px;
-  font-size: 0.875rem;
-  border-right: 1px solid var(--border);
+.pb-field-control {
+  min-width: 0;
 }
 
-.pb-seg > button:last-child {
-  border-right: 0;
+.pb-rule-toggle {
+  min-width: var(--size-control);
+  justify-content: center;
 }
 
-.pb-seg > button[aria-pressed="true"] {
-  background: var(--accent);
-  color: var(--accent-text);
+.pb-calendar {
+  border-spacing: 0;
 }
 
-.pb-label {
-  font-size: 0.75rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--muted);
+.gambol-subbar > .gambol-toolbar {
+  flex: 1 1 100%;
 }
 
-.pb-scroll {
+.pb-input-auto {
+  width: auto;
+}
+
+.pb-input-narrow {
+  width: calc(var(--size-control) * 2.5);
+  flex: none;
+}
+
+.pb-disabled {
+  opacity: 0.55;
+}
+
+.pb-done {
+  color: var(--color-text-muted);
+  text-decoration: line-through;
+}
+
+.pb-overdue {
+  color: var(--color-danger-text);
+}
+
+.pb-due-soon {
+  color: var(--color-warning-text);
+}
+
+.pb-break {
+  overflow-wrap: anywhere;
+}
+
+.pb-checklist {
+  max-height: calc(var(--size-control) * 8);
   overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
 }
 
-mark.pb-hl {
-  background: color-mix(in srgb, var(--gold) 45%, transparent);
-  color: inherit;
-  border-radius: 3px;
-  padding: 0 1px;
+.pb-rule-group {
+  padding-inline-start: var(--space-3);
+  border-inline-start: var(--border-width-strong) solid var(--color-accent-subtle);
 }
 
-/* Desktop (pointer) layouts can be denser; phones keep the 44 px minimum touch target (spec §12). */
-@media (min-width: 768px) {
-  .pb-input,
-  .pb-btn {
-    min-height: 40px;
-  }
-
-  .pb-seg > button {
-    min-height: 36px;
-  }
+.pb-editor-actions {
+  position: sticky;
+  inset-block-end: var(--space-2);
+  z-index: var(--z-sticky);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-container);
+  background: var(--color-surface);
 }
 
-/* Expands a small control's touch target to at least 44×44 px without changing its look (spec §12). */
-.pb-hit {
+.pb-search-section {
+  padding-block-start: var(--space-4);
+}
+
+.pb-search-section > h2 {
+  padding-inline: var(--space-4);
+  padding-block-end: var(--space-1);
+}
+
+/* Natural-language date fields. */
+.pb-date-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.pb-date-row > .gambol-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.pb-date-implied {
+  font-style: italic;
+}
+
+.pb-picker-label {
   position: relative;
 }
 
-.pb-hit::after {
-  content: "";
+.pb-picker-input {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  min-width: 44px;
-  min-height: 44px;
-  width: 100%;
-  height: 100%;
-  transform: translate(-50%, -50%);
+  inset: calc(-1 * var(--border-width));
+  width: auto;
+  height: auto;
+  opacity: 0;
 }
 
-.pb-safe-bottom {
-  padding-bottom: env(safe-area-inset-bottom);
-}
-}
-
-@keyframes pb-slide-up {
-  from {
-    transform: translateY(24px);
-    opacity: 0;
-  }
-  to {
-    transform: translateY(0);
-    opacity: 1;
-  }
+.pb-picker-hidden {
+  position: fixed;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 
-@keyframes pb-slide-in-left {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(0);
-  }
+/* Show the desktop calendar button only for fine pointers on wide screens. */
+.pb-desktop-only {
+  display: inline-flex;
 }
 
-@keyframes pb-fade {
-  from {
-    opacity: 0;
+.pb-touch-only {
+  display: none;
+}
+
+@media (max-width: 48rem) {
+  .pb-desktop-only {
+    display: none;
   }
-  to {
-    opacity: 1;
+
+  .pb-touch-only {
+    display: inline-flex;
   }
 }
 
-.pb-anim-up {
-  animation: pb-slide-up 160ms ease-out;
-}
+@media (pointer: coarse) {
+  .pb-desktop-only {
+    display: none;
+  }
 
-.pb-anim-left {
-  animation: pb-slide-in-left 180ms ease-out;
-}
-
-.pb-anim-fade {
-  animation: pb-fade 140ms ease-out;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pb-anim-up,
-  .pb-anim-left,
-  .pb-anim-fade {
-    animation: none;
+  .pb-touch-only {
+    display: inline-flex;
   }
 }

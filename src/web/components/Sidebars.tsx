@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import type { Folder, Position, Project, Tag } from "../../shared/schemas";
 import { actions, attempt, useFolders, useProjects, useTags } from "../api/queries";
@@ -34,7 +34,7 @@ function SidebarItem({
   onDoubleClick,
   testId,
 }: {
-  icon: ReactNode;
+  icon: string;
   label: string;
   active: boolean;
   depth?: number;
@@ -54,52 +54,50 @@ function SidebarItem({
   const targetKey = useStore(dndStore, (s) => s.targetKey);
   const targetPos = useStore(dndStore, (s) => s.targetPos);
   const isTarget = dropKind && targetKey === `${dropKind}:${dropId}`;
-  const ring = isTarget ? (targetPos === "inside" ? "ring-2 ring-inset ring-accent" : targetPos === "before" ? "shadow-[inset_0_2px_0_var(--accent)]" : "shadow-[inset_0_-2px_0_var(--accent)]") : "";
+  const drop = isTarget ? (targetPos ?? undefined) : undefined;
+  const depthStyle = { "--gambol-depth": Math.min(depth, 12) } as CSSProperties;
   return (
-    <li>
-      <div
-        data-drop-kind={dropKind}
-        data-drop-id={dropId}
-        data-drop-modes={dropModes}
-        data-testid={testId}
-        onPointerDown={onDragStart}
-        data-drag-anywhere={onDragStart ? "" : undefined}
-        className={`group flex min-h-[44px] items-center rounded-lg ${active ? "bg-select-strong/70 font-medium" : "hover:bg-surface-3/60"} ${dimmed ? "opacity-60" : ""} ${ring}`}
-        style={{ paddingLeft: 8 + depth * 16 }}
-      >
-        {renaming ? (
-          <div className="flex flex-1 items-center gap-2 pr-2">
-            <span className="shrink-0 text-muted">{icon}</span>
-            <input
-              className="pb-input py-1 md:min-h-[34px]"
-              aria-label={`Rename ${label}`}
-              defaultValue={label}
-              autoFocus
-              onFocus={(e) => e.currentTarget.select()}
-              onBlur={(e) => onRename?.(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === "Enter") e.currentTarget.blur();
-                if (e.key === "Escape") onRename?.(null);
-              }}
-            />
-          </div>
-        ) : (
-          <button
-            type="button"
-            className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 pr-2 text-left text-sm"
-            aria-current={active ? "page" : undefined}
-            onClick={onClick}
-            onDoubleClick={onDoubleClick}
-            data-closes-drawer
-          >
-            <span className="shrink-0 text-muted">{icon}</span>
-            <span className="min-w-0 flex-1 truncate">{label}</span>
-            {badge}
-            {count !== undefined && count > 0 && <span className="text-xs tabular-nums text-muted">{count}</span>}
-          </button>
-        )}
-      </div>
+    <li data-testid={testId}>
+      {renaming ? (
+        <div className="gambol-sidenav-item" style={depthStyle}>
+          <Icon name={icon} />
+          <input
+            className="gambol-input gambol-input-sm"
+            aria-label={`Rename ${label}`}
+            defaultValue={label}
+            autoFocus
+            onFocus={(e) => e.currentTarget.select()}
+            onBlur={(e) => onRename?.(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Enter") e.currentTarget.blur();
+              if (e.key === "Escape") onRename?.(null);
+            }}
+          />
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="gambol-sidenav-item"
+          aria-current={active ? "page" : undefined}
+          data-state={dimmed ? "dimmed" : undefined}
+          data-drop-kind={dropKind}
+          data-drop-id={dropId}
+          data-drop-modes={dropModes}
+          data-drop={drop}
+          data-drag-anywhere={onDragStart ? "" : undefined}
+          style={depthStyle}
+          onPointerDown={onDragStart}
+          onClick={onClick}
+          onDoubleClick={onDoubleClick}
+          data-closes-drawer
+        >
+          <Icon name={icon} />
+          <span>{label}</span>
+          {badge}
+          {count !== undefined && count > 0 && <span className="gambol-sidenav-count">{count}</span>}
+        </button>
+      )}
     </li>
   );
 }
@@ -108,7 +106,7 @@ function containerDrag(type: "folder" | "project" | "tag", id: string, label: st
   return dragStarter(() => ({ type, ids: [id], label, accept, drop }));
 }
 
-/** Projects sidebar: Inbox, folder tree with projects. */
+/** Projects sidebar: inbox, folder tree with projects. */
 export function ProjectsSidebar({ showDropped }: { showDropped: boolean }) {
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -169,7 +167,7 @@ export function ProjectsSidebar({ showDropped }: { showDropped: boolean }) {
   function newProject(type: Project["type"]) {
     setMenuAnchor(null);
     const id = newId();
-    void actions.createProject({ id, name: "Untitled Project", type, folderId: selectedFolder ?? null });
+    void actions.createProject({ id, name: "Untitled project", type, folderId: selectedFolder ?? null });
     navigate(`/projects?project=${encodeURIComponent(id)}`);
     window.setTimeout(() => ui.set({ selection: [id], anchor: id, editingId: id }), 50);
   }
@@ -177,15 +175,15 @@ export function ProjectsSidebar({ showDropped }: { showDropped: boolean }) {
   function newFolder() {
     setMenuAnchor(null);
     const id = newId();
-    void actions.createFolder({ id, name: "Untitled Folder", parentId: selectedFolder ?? null });
+    void actions.createFolder({ id, name: "Untitled folder", parentId: selectedFolder ?? null });
     setRenaming(id);
   }
 
   return (
-    <div className="flex h-full flex-col">
-      <ul className="flex-1 p-2" aria-label="Folders and projects">
+    <nav className="gambol-sidenav" aria-label="Projects">
+      <ul className="gambol-sidenav-section" aria-label="Folders and projects">
         <SidebarItem
-          icon={<Icon name="inbox" size={18} />}
+          icon="inbox"
           label="Inbox"
           active={false}
           onClick={() => navigate("/inbox")}
@@ -194,8 +192,8 @@ export function ProjectsSidebar({ showDropped }: { showDropped: boolean }) {
           testId="sidebar-inbox"
         />
         <SidebarItem
-          icon={<Icon name="projects" size={18} />}
-          label="All Projects"
+          icon="projects"
+          label="All projects"
           active={!selectedProject && !selectedFolder}
           onClick={() => navigate("/projects")}
           dropKind="folder-root"
@@ -205,7 +203,7 @@ export function ProjectsSidebar({ showDropped }: { showDropped: boolean }) {
           e.kind === "folder" ? (
             <SidebarItem
               key={`f:${e.folder.id}`}
-              icon={<Icon name="folder" size={18} />}
+              icon="folder"
               label={e.folder.name}
               depth={e.depth + 1}
               dimmed={!e.folder.effectiveActive}
@@ -235,11 +233,11 @@ export function ProjectsSidebar({ showDropped }: { showDropped: boolean }) {
           ) : (
             <SidebarItem
               key={`p:${e.project.id}`}
-              icon={<Icon name={projectIcon(e.project)} size={18} />}
+              icon={projectIcon(e.project)}
               label={e.project.task.name}
               depth={e.depth + 1}
               dimmed={e.project.effectiveStatus !== "active"}
-              badge={e.project.effectiveStatus === "onHold" ? <Icon name="pause" size={14} className="text-muted" title="On hold" /> : undefined}
+              badge={e.project.effectiveStatus === "onHold" ? <Icon name="pause" small title="On hold" /> : undefined}
               count={e.project.availableCount}
               active={selectedProject === e.project.id}
               onClick={() => navigate(`/projects?project=${encodeURIComponent(e.project.id)}`)}
@@ -264,22 +262,22 @@ export function ProjectsSidebar({ showDropped }: { showDropped: boolean }) {
           ),
         )}
       </ul>
-      <div className="sticky bottom-0 border-t border-line bg-surface-2/90 p-2 backdrop-blur">
-        <button type="button" className="pb-btn w-full" aria-haspopup="menu" onClick={(e) => setMenuAnchor(e.currentTarget)}>
-          <Icon name="plus" size={18} /> New
+      <div className="gambol-sidenav-footer">
+        <button type="button" className="gambol-btn gambol-btn-block" aria-haspopup="menu" onClick={(e) => setMenuAnchor(e.currentTarget)}>
+          <Icon name="plus" /> New
         </button>
       </div>
       {menuAnchor && (
-        <Popover anchor={menuAnchor} onClose={() => setMenuAnchor(null)} label="New project or folder" width={250}>
-          <div role="menu" className="py-1">
-            <MenuItem icon="project-parallel" label="New Parallel Project" onSelect={() => newProject("parallel")} />
-            <MenuItem icon="project-sequential" label="New Sequential Project" onSelect={() => newProject("sequential")} />
-            <MenuItem icon="project-single" label="New Single Action List" onSelect={() => newProject("singleActions")} />
-            <MenuItem icon="folder" label="New Folder" onSelect={newFolder} />
-          </div>
+        <Popover anchor={menuAnchor} onClose={() => setMenuAnchor(null)} label="New project or folder">
+          <ul className="gambol-menu" role="menu">
+            <MenuItem icon="project-parallel" label="New parallel project" onSelect={() => newProject("parallel")} />
+            <MenuItem icon="project-sequential" label="New sequential project" onSelect={() => newProject("sequential")} />
+            <MenuItem icon="project-single" label="New single action list" onSelect={() => newProject("singleActions")} />
+            <MenuItem icon="folder" label="New folder" onSelect={newFolder} />
+          </ul>
         </Popover>
       )}
-    </div>
+    </nav>
   );
 }
 
@@ -287,24 +285,26 @@ export function ProjectsSidebar({ showDropped }: { showDropped: boolean }) {
 export function ReviewSidebar({ items, current }: { items: ReviewItem[]; current: string | null }) {
   const navigate = useNavigate();
   return (
-    <ul className="p-2" aria-label="Projects to review">
-      {items.map(({ project, reviewed }) => (
-        <SidebarItem
-          key={project.id}
-          icon={<Icon name={projectIcon(project)} size={18} />}
-          label={project.task.name}
-          dimmed={project.effectiveStatus === "completed" || project.effectiveStatus === "dropped"}
-          badge={reviewed ? <Icon name="check" size={16} strokeWidth={2.4} className="text-accent" title="Reviewed" /> : undefined}
-          active={current === project.id}
-          onClick={() => navigate(reviewPath(project.id))}
-          testId="review-sidebar-project"
-        />
-      ))}
-    </ul>
+    <nav className="gambol-sidenav" aria-label="Projects to review">
+      <ul className="gambol-sidenav-section" aria-label="Projects to review">
+        {items.map(({ project, reviewed }) => (
+          <SidebarItem
+            key={project.id}
+            icon={projectIcon(project)}
+            label={project.task.name}
+            dimmed={project.effectiveStatus === "completed" || project.effectiveStatus === "dropped"}
+            badge={reviewed ? <Icon name="check" small title="Reviewed" /> : undefined}
+            active={current === project.id}
+            onClick={() => navigate(reviewPath(project.id))}
+            testId="review-sidebar-project"
+          />
+        ))}
+      </ul>
+    </nav>
   );
 }
 
-/** Tags sidebar: tag tree + Untagged. */
+/** Tags sidebar: tag tree and untagged. */
 export function TagsSidebar({ basePath, showDropped = false, allowCreate = true }: { basePath: string; showDropped?: boolean; allowCreate?: boolean }) {
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -336,16 +336,16 @@ export function TagsSidebar({ basePath, showDropped = false, allowCreate = true 
 
   function newTag() {
     const id = newId();
-    void actions.createTag({ id, name: "Untitled Tag", parentId: null });
+    void actions.createTag({ id, name: "Untitled tag", parentId: null });
     setRenaming(id);
   }
 
   return (
-    <div className="flex h-full flex-col">
-      <ul className="flex-1 p-2" aria-label="Tags">
+    <nav className="gambol-sidenav" aria-label="Tags">
+      <ul className="gambol-sidenav-section" aria-label="Tags">
         <SidebarItem
-          icon={<Icon name="tags" size={18} />}
-          label="All Tags"
+          icon="tags"
+          label="All tags"
           active={!selected}
           onClick={() => navigate(basePath)}
           dropKind="tag-root"
@@ -354,11 +354,11 @@ export function TagsSidebar({ basePath, showDropped = false, allowCreate = true 
         {tree.map(({ item, depth }) => (
           <SidebarItem
             key={item.id}
-            icon={<Icon name="tag" size={18} />}
+            icon="tag"
             label={item.name}
             depth={depth + 1}
             dimmed={item.effectiveStatus !== "active"}
-            badge={item.effectiveStatus === "onHold" ? <Icon name="pause" size={14} className="text-muted" title="On hold" /> : undefined}
+            badge={item.effectiveStatus === "onHold" ? <Icon name="pause" small title="On hold" /> : undefined}
             count={item.availableCount}
             active={selected === item.id}
             onClick={() => {
@@ -379,19 +379,19 @@ export function TagsSidebar({ basePath, showDropped = false, allowCreate = true 
           />
         ))}
         <SidebarItem
-          icon={<Icon name="tag" size={18} />}
+          icon="tag"
           label="Untagged"
           active={selected === "untagged"}
           onClick={() => navigate(`${basePath}?tag=untagged`)}
         />
       </ul>
       {allowCreate && (
-        <div className="sticky bottom-0 border-t border-line bg-surface-2/90 p-2 backdrop-blur">
-          <button type="button" className="pb-btn w-full" onClick={newTag}>
-            <Icon name="plus" size={18} /> New Tag
+        <div className="gambol-sidenav-footer">
+          <button type="button" className="gambol-btn gambol-btn-block" onClick={newTag}>
+            <Icon name="plus" /> New tag
           </button>
         </div>
       )}
-    </div>
+    </nav>
   );
 }

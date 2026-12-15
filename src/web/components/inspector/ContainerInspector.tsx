@@ -7,16 +7,22 @@ export function ContainerInspector({ kind, id }: { kind: "folder" | "tag"; id: s
   const { data: folders } = useFolders();
   const { data: tags } = useTags();
   const item = kind === "folder" ? folders?.find((f) => f.id === id) : tags?.find((t) => t.id === id);
-  if (!item) return <p className="p-6 text-center text-muted">This item no longer exists.</p>;
+  if (!item) {
+    return (
+      <div className="gambol-inspector">
+        <div className="gambol-inspector-empty">This item no longer exists.</div>
+      </div>
+    );
+  }
   const patch = (p: { name?: string; note?: string; status?: string; childrenMutuallyExclusive?: boolean }) =>
     void attempt(kind === "folder" ? actions.patchFolder(id, p as Parameters<typeof actions.patchFolder>[1]) : actions.patchTag(id, p as Parameters<typeof actions.patchTag>[1]));
   const tag = kind === "tag" ? tags?.find((t) => t.id === id) : undefined;
 
   return (
-    <div data-testid="inspector" className="pb-6">
-      <div className="border-b border-line px-4 pb-3 pt-4">
-        <p className="pb-label mb-1.5">{kind === "folder" ? "Folder" : "Tag"}</p>
-        <CommitInput key={`name-${id}`} value={item.name} label="Title" className="text-base font-semibold" onCommit={(name) => patch({ name })} />
+    <div data-testid="inspector" className="gambol-inspector">
+      <div className="gambol-inspector-header">
+        <span className="gambol-section-label">{kind === "folder" ? "Folder" : "Tag"}</span>
+        <CommitInput key={`name-${id}`} value={item.name} label="Title" variant="title" onCommit={(name) => patch({ name })} />
       </div>
       <Section title="Status">
         {kind === "folder" ? (
@@ -36,16 +42,16 @@ export function ContainerInspector({ kind, id }: { kind: "folder" | "tag"; id: s
             onChange={(status) => patch({ status })}
             options={[
               { value: "active", label: "Active" },
-              { value: "onHold", label: "On Hold" },
+              { value: "onHold", label: "On hold" },
               { value: "dropped", label: "Dropped" },
             ]}
           />
         )}
         {tag && (
-          <label className="flex min-h-[44px] items-center gap-2 text-sm">
+          <label className="gambol-check">
             <input
               type="checkbox"
-              className="h-5 w-5 accent-[var(--accent)]"
+              className="gambol-checkbox"
               checked={tag.childrenMutuallyExclusive}
               onChange={(e) => patch({ childrenMutuallyExclusive: e.target.checked })}
             />
@@ -53,7 +59,7 @@ export function ContainerInspector({ kind, id }: { kind: "folder" | "tag"; id: s
           </label>
         )}
         {tag && (
-          <p className="text-sm text-muted">
+          <p className="gambol-muted">
             {tag.availableCount} available · {tag.remainingCount} remaining
           </p>
         )}

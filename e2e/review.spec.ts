@@ -47,7 +47,7 @@ test("Review walks through due projects one at a time, editing each and marking 
   await page.keyboard.press("Escape");
 
   // Mark Reviewed moves on to the next project; the reviewed one stays listed and checked.
-  await bar.getByRole("button", { name: "Mark Reviewed" }).click();
+  await bar.getByRole("button", { name: "Mark reviewed" }).click();
   await expect(page).toHaveURL(`/review?project=${b.id}`);
   await expect(row(page, (await api.get<{ children: Task[] }>(`/tasks/${b.id}`)).children[0]!.name)).toBeVisible();
   await expect(page.getByTestId("review-progress")).toHaveText("1 of 2 left");
@@ -68,7 +68,7 @@ test("Review walks through due projects one at a time, editing each and marking 
   await expect(sidebarEntry(page, b.task.name).getByRole("img", { name: "Reviewed" })).toBeVisible();
 
   // Clean Up clears reviewed projects from the list.
-  await page.getByRole("button", { name: "Clean Up" }).click();
+  await page.getByRole("button", { name: "Clean up" }).click();
   await expect(page.getByText("No projects to review")).toBeVisible();
 });
 
@@ -88,7 +88,7 @@ test("Review keeps a project listed when it stops being due, and Mark Reviewed w
   await expect(page).toHaveURL(`/review?project=${b.id}`);
 
   const bar = page.getByRole("region", { name: "Review" });
-  await bar.getByRole("button", { name: "Mark Reviewed" }).click();
+  await bar.getByRole("button", { name: "Mark reviewed" }).click();
   await expect(page).toHaveURL(`/review?project=${c.id}`);
 
   // Reordering actions by drag (which clears kept rows like Clean Up does) keeps the list intact.
@@ -103,7 +103,7 @@ test("Review keeps a project listed when it stops being due, and Mark Reviewed w
   await expect(sidebarEntry(page, b.task.name).getByRole("img", { name: "Reviewed" })).toBeVisible();
   await expect(page.getByTestId("review-progress")).toHaveText("2 of 3 left");
 
-  await bar.getByRole("button", { name: "Mark Reviewed" }).click();
+  await bar.getByRole("button", { name: "Mark reviewed" }).click();
   // Wraps round to the project skipped at the start.
   await expect(page).toHaveURL(`/review?project=${a.id}`);
   await expect(page.getByTestId("review-progress")).toHaveText("1 of 3 left");
@@ -124,7 +124,7 @@ test.describe("on a phone", () => {
 
     await page.goto("/review");
     await expect(page).toHaveURL(`/review?project=${a.id}`);
-    const mark = page.getByRole("button", { name: "Mark Reviewed" });
+    const mark = page.getByRole("button", { name: "Mark reviewed" });
     await expect(mark).toBeVisible();
     const box = (await mark.boundingBox())!;
     // Above the 56 px perspective bar, at the bottom of the screen.
@@ -135,7 +135,7 @@ test.describe("on a phone", () => {
     // Mark Reviewed in the full-screen inspector moves on and closes the sheet.
     await row(page, a.task.name).click();
     const sheet = page.getByRole("dialog", { name: "Inspector" });
-    await sheet.getByRole("button", { name: "Mark Reviewed" }).click();
+    await sheet.getByRole("button", { name: "Mark reviewed" }).click();
     await expect(page).toHaveURL(`/review?project=${b.id}`);
     await expect(sheet).toBeHidden();
 

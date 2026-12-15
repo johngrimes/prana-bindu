@@ -4,8 +4,8 @@ import { expect, row, test, uniq } from "./fixtures";
 
 /**
  * Lists visible interactive controls whose effective hit area is smaller than 44×44 px (spec §12).
- * The hit area is the element's box, widened to 44 px for `.pb-hit` controls (they expand via ::after),
- * and the enclosing <label> for checkboxes and radios.
+ * The hit area is the element's box (Gambol's touch density plus prana-bindu's token override makes
+ * every control at least that size), and the enclosing <label> for checkboxes and radios.
  */
 async function smallTargets(page: Page): Promise<string[]> {
   return page.evaluate(() => {
@@ -13,15 +13,17 @@ async function smallTargets(page: Page): Promise<string[]> {
     const out: string[] = [];
     for (const el of Array.from(document.querySelectorAll<HTMLElement>(selector))) {
       const style = getComputedStyle(el);
-      if (style.visibility === "hidden" || style.pointerEvents === "none" || el.closest("[aria-hidden=true], .sr-only")) continue;
+      if (style.visibility === "hidden" || style.pointerEvents === "none" || el.closest("[aria-hidden=true], .sr-only, .gambol-visually-hidden")) continue;
+      if (el.classList.contains("gambol-skip-link")) continue;
       const target = el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio" || el.type === "file") ? el.closest("label") : el;
       if (!target) continue;
       const rect = target.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) continue;
       if (rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth) continue;
-      const hit = el.classList.contains("pb-hit") ? 44 : 0;
-      const w = Math.max(rect.width, hit);
-      const h = Math.max(rect.height, hit);
+      // Gambol's chip remove button extends its hit area with a pseudo-element.
+      const pseudo = el.classList.contains("gambol-chip-remove") ? Number.parseFloat(getComputedStyle(el, "::after").width) || 0 : 0;
+      const w = Math.max(rect.width, pseudo);
+      const h = Math.max(rect.height, pseudo);
       if (w < 43.5 || h < 43.5) {
         const name = el.getAttribute("aria-label") ?? el.textContent?.trim().slice(0, 30) ?? el.tagName;
         out.push(`${el.tagName.toLowerCase()} "${name}" ${Math.round(w)}×${Math.round(h)}`);
@@ -53,7 +55,7 @@ test.describe("touch targets at 360 px", () => {
       await page.waitForLoadState("networkidle");
       for (let i = 0; i < 8; i++) {
         await check(path);
-        await page.locator("#pb-main").evaluate((el) => el.scrollBy(0, 500));
+        await page.locator("#main").evaluate((el) => el.scrollBy(0, 500));
       }
     }
 
@@ -71,12 +73,12 @@ test.describe("touch targets at 360 px", () => {
     await expect(sheet).toBeVisible();
     await check("inspector sheet");
     for (let i = 0; i < 6; i++) {
-      await sheet.locator(".pb-scroll").first().evaluate((el) => el.scrollBy(0, 600));
+      await sheet.evaluate((el) => el.scrollBy(0, 600));
       await check("inspector sheet (scrolled)");
     }
     await sheet.getByRole("button", { name: "Done" }).click();
 
-    await page.getByRole("button", { name: "Quick Entry" }).click();
+    await page.getByRole("button", { name: "Quick entry" }).click();
     await expect(page.getByTestId("quick-entry")).toBeVisible();
     await check("quick entry");
     await page.keyboard.press("Escape");

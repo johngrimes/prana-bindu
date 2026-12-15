@@ -1,5 +1,6 @@
 // Global commands shared by the header, menus and keyboard shortcuts.
 import { api } from "../api/client";
+import { sentenceCase } from "./copy";
 import type { History, LogoutResult } from "../../shared/schemas";
 import { actions, keys, queryClient, refreshAll } from "../api/queries";
 import { toast } from "../components/Toasts";
@@ -38,7 +39,7 @@ function travel(direction: "undo" | "redo"): void {
   const announce = (history: History) => {
     stickyEpoch.set((s) => ({ journal: s.journal + 1 }));
     const label = direction === "undo" ? history.redoLabel : history.undoLabel;
-    toast(label ? `${verb} ${label}` : direction === "undo" ? "Undone" : "Redone");
+    toast(label ? `${verb} ${sentenceCase(label)}` : direction === "undo" ? "Undone" : "Redone");
   };
   const step = takeStep(direction, queryClient.getQueryData<History>(keys.history)?.undoId ?? null);
   if (!step) {
@@ -53,7 +54,7 @@ function travel(direction: "undo" | "redo"): void {
     announce(history);
   }, () => {});
   stickyEpoch.set((s) => ({ journal: s.journal + 1 }));
-  toast(`${verb} ${step.label}`);
+  toast(`${verb} ${sentenceCase(step.label)}`);
 }
 
 export function undo(): void {

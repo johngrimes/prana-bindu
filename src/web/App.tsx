@@ -30,8 +30,9 @@ function RequireAuth({ children }: { children: ReactNode }) {
   }, [signedOut, location.pathname, location.search]);
   if (session.isPending || signedOut) {
     return (
-      <div className="flex h-full items-center justify-center text-muted" aria-busy="true">
-        {signedOut ? "Signing in…" : "Loading…"}
+      <div className="gambol-empty" aria-busy="true">
+        <span className="gambol-spinner" aria-hidden="true" />
+        <p className="gambol-empty-text">{signedOut ? "Signing in…" : "Loading…"}</p>
       </div>
     );
   }

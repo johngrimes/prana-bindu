@@ -30,7 +30,7 @@ test("quick entry to the inbox, assign a project, then clean up", async ({ signe
   await page.getByRole("option", { name: projectName }).click();
   await expect(inspector.getByTestId("inspector-project")).toHaveText(projectName);
 
-  await page.getByRole("button", { name: "Clean Up" }).click();
+  await page.getByRole("button", { name: "Clean up" }).click();
   await expect(row(page, title)).toHaveCount(0);
 
   await page.goto("/projects");
@@ -106,7 +106,7 @@ test("folder renames and project folder changes show in the outline before the s
 test("a sequential project shows later actions as blocked", async ({ signedIn: page }) => {
   await page.goto("/projects");
   await page.getByRole("button", { name: "New", exact: true }).click();
-  await page.getByRole("menuitem", { name: "New Sequential Project" }).click();
+  await page.getByRole("menuitem", { name: "New sequential project" }).click();
   const name = uniq("Move house");
   const titleInput = page.getByTestId("row-title-input");
   await titleInput.fill(name);
@@ -291,8 +291,8 @@ async function expectNaturalWidth(group: Locator, column: Locator, name: string)
   const space = (await column.boundingBox())!;
   const last = (await group.getByRole("button").last().boundingBox())!;
   expect(box.x, `${name} left edge`).toBeCloseTo(space.x, 0);
-  // The group ends with its last option (plus its 1 px border), not at the column's margin.
-  expect(box.x + box.width - (last.x + last.width), `${name} right edge`).toBeLessThanOrEqual(1.5);
+  // The group ends with its last option plus Gambol's 2px track inset and 1px border, not the column margin.
+  expect(box.x + box.width - (last.x + last.width), `${name} right edge`).toBeLessThanOrEqual(3.5);
   expect(box.width, `${name} width`).toBeLessThan(space.width);
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { OutlineRow, Settings, Tag, Task } from "../../../shared/schemas";
 import { formatDateChip } from "../../lib/dates";
 import { dragStarter, type DragSource } from "../../lib/dnd";
@@ -21,13 +21,30 @@ export interface RowCallbacks {
 const SWIPE_COMPLETE = 88;
 const SWIPE_REVEAL = 132;
 
-function DateChip({ value, implied, tone, icon, label, settings }: { value: string; implied: boolean; tone: "danger" | "warn" | "muted"; icon: string; label: string; settings: Settings }) {
-  const cls = tone === "danger" ? "bg-danger-soft text-danger" : tone === "warn" ? "bg-warn-soft text-warn" : "bg-surface-2 text-muted";
+function DateChip({
+  value,
+  implied,
+  tone,
+  kind,
+  icon,
+  label,
+  settings,
+}: {
+  value: string;
+  implied: boolean;
+  tone: "danger" | "warn" | "muted";
+  kind?: "deferred";
+  icon: string;
+  label: string;
+  settings: Settings;
+}) {
+  const toneClass = tone === "danger" ? " gambol-date-chip-overdue" : tone === "warn" ? " gambol-date-chip-soon" : "";
+  const kindClass = kind === "deferred" ? " gambol-date-chip-deferred" : "";
   return (
-    <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-px text-xs ${cls} ${implied ? "italic opacity-80" : ""}`} title={label}>
-      <Icon name={icon} size={12} />
+    <span className={`gambol-date-chip${toneClass}${kindClass}${implied ? " gambol-date-chip-implied" : ""}`} title={label}>
+      <Icon name={icon} small />
       <span>
-        <span className="sr-only">{label} </span>
+        <span className="gambol-visually-hidden">{label} </span>
         {formatDateChip(value, settings)}
       </span>
     </span>
@@ -45,7 +62,7 @@ function TitleEditor({ initial, onCommit, label }: { initial: string; onCommit: 
   };
   return (
     <input
-      className="w-full min-w-0 rounded-md bg-surface px-1.5 py-1 outline-2 outline-accent"
+      className="gambol-tree-title-input"
       aria-label={label}
       data-testid="row-title-input"
       value={text}
@@ -80,7 +97,6 @@ export function Row({
   selected,
   editing,
   hasChildren,
-  disclosureColumn,
   reordering,
   leaving,
   collapsed,
@@ -99,11 +115,9 @@ export function Row({
   selected: boolean;
   editing: boolean;
   hasChildren: boolean;
-  /** Reserve the disclosure-triangle column (some row in the outline has children), keeping circles aligned. */
-  disclosureColumn: boolean;
   /** Reorder mode: actions show a drag grip at the trailing edge. */
   reordering: boolean;
-  /** Clean Up will remove this row from the view; it is greyed out until then. */
+  /** Clean Up will remove this row from the view; it is muted until then. */
   leaving: boolean;
   collapsed: boolean;
   showProject: boolean;
@@ -132,11 +146,28 @@ export function Row({
     }
   }, [selected, editing]);
 
-  const done = !!task && (task.completed !== null || task.dropped !== null);
-  const status = task?.status;
-  const pad = 4 + Math.min(depth, 12) * 18;
-  const dim = leaving ? "opacity-50" : "";
+  const completed = !!task && (task.completed !== null || task.effectiveCompleted);
+  const dropped = !!task && (task.dropped !== null || task.effectiveDropped);
+  const stateParts: string[] = [];
+  if (completed) stateParts.push("completed");
+  else if (dropped) stateParts.push("dropped");
+  else if (task?.status === "blocked") stateParts.push("blocked");
+  else if (isProject && row.project?.effectiveStatus === "onHold") stateParts.push("dimmed");
+  if (leaving) stateParts.push("leaving");
+  if (swipeDx !== null) stateParts.push("swiping");
+  const rowState = stateParts.length > 0 ? stateParts.join(" ") : undefined;
   const taskTags = task ? task.tagIds.map((id) => tags.get(id)).filter((t): t is Tag => !!t) : [];
+  const hasMeta =
+    !!task &&
+    (!!subtitle ||
+      (showProject && !isProject && !!(task.projectName || task.inInbox)) ||
+      taskTags.length > 0 ||
+      !!task.effectiveDueDate ||
+      !!(task.deferred && task.effectiveDeferDate) ||
+      !!task.repeat ||
+      !!task.note.trim() ||
+      task.attachmentCount > 0 ||
+      (isProject && !!row.project));
 
   const onPointerDown = (e: React.PointerEvent) => {
     swiped.current = false;
@@ -165,40 +196,19 @@ export function Row({
     } else onReveal(dx <= -SWIPE_REVEAL / 2);
   };
 
-  const dropCls =
-    dropState === "inside"
-      ? "ring-2 ring-inset ring-accent"
-      : dropState === "before"
-        ? "shadow-[inset_0_2px_0_var(--accent)]"
-        : dropState === "after"
-          ? "shadow-[inset_0_-2px_0_var(--accent)]"
-          : "";
+  const style = {
+    "--gambol-depth": Math.min(depth, 12),
+    "--gambol-swipe": `${dx}px`,
+    touchAction: "pan-y",
+  } as CSSProperties;
 
   return (
     <div
-      className="relative isolate overflow-hidden"
       data-testid={isProject ? "project-row" : isFolder ? "folder-row" : "row"}
       data-row-id={row.id}
-      data-status={status}
+      data-status={task?.status}
       data-leaving={leaving || undefined}
     >
-      {task && (dx !== 0 || revealed) && (
-        <div className="absolute inset-0 flex items-stretch justify-between" aria-hidden={!revealed}>
-          <div className="flex items-center bg-accent px-5 text-on-accent">
-            <Icon name="check" />
-          </div>
-          <div className="flex">
-            <button type="button" className="flex w-[66px] flex-col items-center justify-center bg-flag text-xs text-white" onClick={() => { onReveal(false); cb.onToggleFlag(); }}>
-              <Icon name="flag" size={18} />
-              {task.flagged ? "Unflag" : "Flag"}
-            </button>
-            <button type="button" className="flex w-[66px] flex-col items-center justify-center bg-danger text-xs text-white" onClick={() => { onReveal(false); cb.onDelete(); }}>
-              <Icon name="trash" size={18} />
-              Delete
-            </button>
-          </div>
-        </div>
-      )}
       <div
         ref={rowRef}
         role="treeitem"
@@ -210,10 +220,10 @@ export function Row({
         data-drop-kind="row"
         data-drop-id={row.id}
         data-drop-modes={isFolder ? "inside" : isProject ? "inside" : "before,after,inside"}
-        style={{ paddingLeft: pad, transform: dx ? `translateX(${dx}px)` : undefined, touchAction: "pan-y" }}
-        className={`group relative flex min-h-[48px] items-start gap-0.5 border-b border-line/60 pr-1 transition-[background-color] ${swipeDx !== null ? "" : "transition-transform"} ${
-          selected ? "bg-select" : "bg-surface hover:bg-surface-2/60"
-        } ${dropCls} ${isProject ? "pt-1" : ""}`}
+        data-drop={dropState ?? undefined}
+        data-state={rowState}
+        style={style}
+        className="gambol-tree-row"
         onClick={(e) => {
           if (swiped.current) {
             swiped.current = false;
@@ -237,41 +247,80 @@ export function Row({
           setSwipeDx(null);
         }}
       >
-        {disclosureColumn && (
-          <span className="flex h-11 w-5 shrink-0 items-center justify-center">
-            {hasChildren && (
+        {task && (dx !== 0 || revealed) && (
+          <div className="gambol-tree-swipe" aria-hidden={!revealed}>
+            <div className="gambol-tree-swipe-lead">
               <button
                 type="button"
-                className="pb-hit flex h-11 w-6 items-center justify-center text-muted"
-                aria-label={collapsed ? `Expand ${title}` : `Collapse ${title}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  cb.onToggleCollapse();
+                tabIndex={-1}
+                onClick={() => {
+                  onReveal(false);
+                  cb.onToggleComplete();
                 }}
               >
-                <Icon name={collapsed ? "chevron-right" : "chevron-down"} size={14} strokeWidth={2.4} />
+                <Icon name="check" />
+                Complete
               </button>
-            )}
-          </span>
+            </div>
+            <div className="gambol-tree-swipe-trail">
+              <button
+                type="button"
+                tabIndex={-1}
+                className="gambol-tree-swipe-flag"
+                onClick={() => {
+                  onReveal(false);
+                  cb.onToggleFlag();
+                }}
+              >
+                <Icon name="flag" />
+                {task.flagged ? "Unflag" : "Flag"}
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
+                className="gambol-tree-swipe-delete"
+                onClick={() => {
+                  onReveal(false);
+                  cb.onDelete();
+                }}
+              >
+                <Icon name="trash" />
+                Delete
+              </button>
+            </div>
+          </div>
         )}
-        {task ? (
-          <StatusCircle task={task} onToggle={cb.onToggleComplete} label={title || "Untitled"} project={isProject} className={dim} />
-        ) : (
-          <span className={`flex h-11 w-11 shrink-0 items-center justify-center text-muted ${dim}`}>
-            <Icon name={isFolder ? "folder" : "tag"} size={18} />
-          </span>
-        )}
-        <div className={`min-w-0 flex-1 py-2.5 ${dim}`}>
-          {editing ? (
-            <TitleEditor initial={title} onCommit={cb.onCommitEdit} label={`Title of ${title || "new item"}`} />
+        <div className="gambol-tree-content">
+          {hasChildren && (
+            <button
+              type="button"
+              className="gambol-disclosure"
+              aria-expanded={!collapsed}
+              aria-label={collapsed ? `Expand ${title}` : `Collapse ${title}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                cb.onToggleCollapse();
+              }}
+            >
+              <Icon name="chevron-right" small />
+            </button>
+          )}
+          {task ? (
+            <StatusCircle task={task} onToggle={cb.onToggleComplete} label={title || "Untitled"} project={isProject} />
           ) : (
-            <div className={`flex items-baseline gap-2 ${isProject || isFolder ? "font-semibold" : ""} ${task && hasChildren && !isProject ? "font-medium" : ""}`}>
-              {subtitle && <span className="shrink-0 truncate text-sm font-normal text-muted">{subtitle}</span>}
+            <span className="pb-tree-glyph" aria-hidden="true">
+              <Icon name={isFolder ? "folder" : "tag"} />
+            </span>
+          )}
+          <div className="gambol-tree-body">
+            {editing ? (
+              <TitleEditor initial={title} onCommit={cb.onCommitEdit} label={`Title of ${title || "new item"}`} />
+            ) : (
               <span
                 data-testid="row-title"
-                className={`min-w-0 break-words ${done ? "text-muted line-through decoration-1" : ""} ${!title ? "italic text-faint" : ""} ${task?.status === "blocked" && !isProject ? "text-muted" : ""}`}
+                className={`gambol-tree-title${isProject || isFolder ? " gambol-tree-title-strong" : ""}`}
                 onClick={(e) => {
-                  if (selected && !e.shiftKey && !e.metaKey && !e.ctrlKey && window.matchMedia("(min-width: 768px)").matches) {
+                  if (selected && !e.shiftKey && !e.metaKey && !e.ctrlKey && window.matchMedia("(min-width: 48rem)").matches) {
                     e.stopPropagation();
                     cb.onStartEdit();
                   }
@@ -279,97 +328,122 @@ export function Row({
               >
                 {title || "Untitled"}
               </span>
-            </div>
-          )}
+            )}
+            {hasMeta && task && (
+              <span className="gambol-tree-meta">
+                {subtitle && <span className="gambol-truncate">{subtitle}</span>}
+                {showProject && !isProject && (task.projectName || task.inInbox) && (
+                  <span className="gambol-truncate" data-testid="row-project">
+                    <Icon name={task.inInbox ? "inbox" : "project-parallel"} small />
+                    <span className="gambol-truncate">{task.inInbox ? "Inbox" : task.projectName}</span>
+                  </span>
+                )}
+                {taskTags.map((t) => (
+                  <span key={t.id} className="gambol-chip gambol-chip-accent" data-testid="tag-pill">
+                    <span>{t.name}</span>
+                    <button
+                      type="button"
+                      data-no-drag
+                      className="gambol-chip-remove"
+                      aria-label={`Remove tag ${t.name} from ${title}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        cb.onRemoveTag(t.id);
+                      }}
+                    >
+                      <Icon name="close" small />
+                    </button>
+                  </span>
+                ))}
+                {task.effectiveDueDate && (
+                  <DateChip
+                    value={task.effectiveDueDate}
+                    implied={!task.dueDate}
+                    tone={task.overdue ? "danger" : task.dueSoon ? "warn" : "muted"}
+                    icon="clock"
+                    label="Due"
+                    settings={settings}
+                  />
+                )}
+                {task.deferred && task.effectiveDeferDate && (
+                  <DateChip
+                    value={task.effectiveDeferDate}
+                    implied={!task.deferDate}
+                    tone="muted"
+                    kind="deferred"
+                    icon="calendar"
+                    label="Deferred until"
+                    settings={settings}
+                  />
+                )}
+                {task.repeat && (
+                  <span>
+                    <Icon name="repeat" small title="Repeats" />
+                  </span>
+                )}
+                {task.note.trim() && (
+                  <span>
+                    <Icon name="note" small title="Has note" />
+                  </span>
+                )}
+                {task.attachmentCount > 0 && (
+                  <span>
+                    <Icon name="paperclip" small title={`${task.attachmentCount} attachments`} />
+                  </span>
+                )}
+                {isProject && row.project && (
+                  <span>
+                    <Icon
+                      name={row.project.type === "sequential" ? "project-sequential" : row.project.type === "singleActions" ? "project-single" : "project-parallel"}
+                      small
+                    />
+                    <span>{row.project.status === "onHold" ? "On hold" : row.project.status === "active" ? `${row.project.remainingCount} remaining` : row.project.status}</span>
+                  </span>
+                )}
+              </span>
+            )}
+          </div>
           {task && (
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted empty:hidden">
-              {showProject && !isProject && (task.projectName || task.inInbox) && (
-                <span className="inline-flex max-w-[14rem] items-center gap-1 truncate" data-testid="row-project">
-                  <Icon name={task.inInbox ? "inbox" : "project-parallel"} size={12} />
-                  <span className="truncate">{task.inInbox ? "Inbox" : task.projectName}</span>
-                </span>
-              )}
-              {taskTags.map((t) => (
-                <span key={t.id} className="inline-flex items-center gap-0.5 rounded-full bg-accent-soft py-px pl-2 pr-0.5 text-fg" data-testid="tag-pill">
-                  {t.name}
-                  <button
-                    type="button"
-                    data-no-drag
-                    className="pb-hit rounded-full p-0.5 text-muted opacity-70 hover:opacity-100"
-                    aria-label={`Remove tag ${t.name} from ${title}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      cb.onRemoveTag(t.id);
-                    }}
-                  >
-                    <Icon name="close" size={10} strokeWidth={2.6} />
-                  </button>
-                </span>
-              ))}
-              {task.effectiveDueDate && (
-                <DateChip
-                  value={task.effectiveDueDate}
-                  implied={!task.dueDate}
-                  tone={task.overdue ? "danger" : task.dueSoon ? "warn" : "muted"}
-                  icon="clock"
-                  label="Due"
-                  settings={settings}
-                />
-              )}
-              {task.deferred && task.effectiveDeferDate && (
-                <DateChip value={task.effectiveDeferDate} implied={!task.deferDate} tone="muted" icon="calendar" label="Deferred until" settings={settings} />
-              )}
-              {task.repeat && <Icon name="repeat" size={13} title="Repeats" />}
-              {task.note.trim() && <Icon name="note" size={13} title="Has note" />}
-              {task.attachmentCount > 0 && <Icon name="paperclip" size={13} title={`${task.attachmentCount} attachments`} />}
-              {isProject && row.project && (
-                <span className="inline-flex items-center gap-1">
-                  <Icon name={row.project.type === "sequential" ? "project-sequential" : row.project.type === "singleActions" ? "project-single" : "project-parallel"} size={12} />
-                  {row.project.status === "onHold" ? "On Hold" : row.project.status === "active" ? `${row.project.remainingCount} remaining` : row.project.status}
+            <div className="gambol-tree-actions">
+              <button
+                type="button"
+                data-no-drag
+                className={`gambol-btn gambol-btn-quiet gambol-btn-icon gambol-btn-sm gambol-btn-flag${!task.flagged && task.effectiveFlagged ? " pb-flag-inherited" : ""}${!task.flagged && !task.effectiveFlagged ? " gambol-hide-narrow" : ""}`}
+                aria-label={task.flagged ? `Unflag ${title}` : `Flag ${title}`}
+                aria-pressed={task.flagged}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  cb.onToggleFlag();
+                }}
+              >
+                <Icon name="flag" filled={task.flagged} />
+              </button>
+              <button
+                type="button"
+                data-no-drag
+                className="gambol-btn gambol-btn-quiet gambol-btn-icon gambol-btn-sm gambol-hide-narrow"
+                aria-label={`More actions for ${title}`}
+                aria-haspopup="menu"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  cb.onMenu(e.currentTarget);
+                }}
+              >
+                <Icon name="more" />
+              </button>
+              {reordering && row.kind === "task" && (
+                <span
+                  data-drag-handle
+                  className="gambol-btn gambol-btn-quiet gambol-btn-icon gambol-btn-sm gambol-tree-grip"
+                  aria-hidden="true"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <Icon name="grip" />
                 </span>
               )}
             </div>
           )}
         </div>
-        {task && (
-          <button
-            type="button"
-            data-no-drag
-            className={`h-11 w-11 shrink-0 items-center justify-center ${task.flagged ? "flex text-flag" : task.effectiveFlagged ? "flex text-flag/70" : "hidden text-faint md:flex md:opacity-0 md:group-hover:opacity-100 md:focus:opacity-100"} ${selected ? "md:opacity-100" : ""} ${dim}`}
-            aria-label={task.flagged ? `Unflag ${title}` : `Flag ${title}`}
-            aria-pressed={task.flagged}
-            onClick={(e) => {
-              e.stopPropagation();
-              cb.onToggleFlag();
-            }}
-          >
-            <Icon name="flag" size={17} filled={task.flagged} />
-          </button>
-        )}
-        <button
-          type="button"
-          data-no-drag
-          className="hidden h-11 w-10 shrink-0 items-center justify-center text-muted opacity-0 group-hover:opacity-100 focus:opacity-100 md:flex"
-          aria-label={`More actions for ${title}`}
-          aria-haspopup="menu"
-          onClick={(e) => {
-            e.stopPropagation();
-            cb.onMenu(e.currentTarget);
-          }}
-        >
-          <Icon name="more" size={18} strokeWidth={3} />
-        </button>
-        {reordering && row.kind === "task" && (
-          <span
-            data-drag-handle
-            className="flex h-11 w-11 shrink-0 cursor-grab touch-none select-none items-center justify-center text-muted [-webkit-touch-callout:none]"
-            aria-hidden="true"
-            // A tap on the grip without dragging should not select the row (or open the phone inspector).
-            onClick={(e) => e.stopPropagation()}
-          >
-            <Icon name="grip" size={18} strokeWidth={2.6} />
-          </span>
-        )}
       </div>
     </div>
   );

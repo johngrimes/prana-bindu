@@ -371,7 +371,7 @@ export class View {
       groups.push({ key: pr.taskId, title: this.projectTitle(pr.taskId), kind: "project", rows: [this.row(pr.taskId, 0), ...rows] });
     }
     const orphanRows = this.rootsHierarchy(this.snap.orphanRoots(), include);
-    if (orphanRows.length) groups.push({ key: "no-project", title: "No Project", kind: "none", rows: orphanRows });
+    if (orphanRows.length) groups.push({ key: "no-project", title: "No project", kind: "none", rows: orphanRows });
     return groups;
   }
 
@@ -464,13 +464,13 @@ export class View {
           const s = this.state(id);
           if (s.projectId) return [{ key: s.projectId, title: this.projectTitle(s.projectId), kind: "project", order: this.d.projects.get(s.projectId)!.order }];
           if (s.inInboxTree) return [{ key: "inbox", title: "Inbox", kind: "none", order: -1 }];
-          return [{ key: "no-project", title: "No Project", kind: "none", order: Number.MAX_SAFE_INTEGER }];
+          return [{ key: "no-project", title: "No project", kind: "none", order: Number.MAX_SAFE_INTEGER }];
         });
       case "folder":
         return keyed((id) => {
           const s = this.state(id);
           const folderId = s.projectId ? this.d.projects.get(s.projectId)?.folderIds.at(-1) : undefined;
-          if (!folderId) return [{ key: "no-folder", title: "No Folder", kind: "folder", order: Number.MAX_SAFE_INTEGER }];
+          if (!folderId) return [{ key: "no-folder", title: "No folder", kind: "folder", order: Number.MAX_SAFE_INTEGER }];
           return [{ key: folderId, title: this.snap.folders.get(folderId)!.name, kind: "folder", order: this.d.folders.get(folderId)?.order ?? 0 }];
         });
       case "flagged":
@@ -486,7 +486,7 @@ export class View {
           const s = this.state(id);
           return grouping === "due" ? s.dueMs : grouping === "defer" ? s.deferMs : s.plannedMs;
         };
-        return this.bucketGroups(sorted, msOf, "future", `No ${grouping[0]!.toUpperCase()}${grouping.slice(1)} Date`);
+        return this.bucketGroups(sorted, msOf, "future", `No ${grouping} date`);
       }
       case "completed":
       case "dropped":
@@ -497,13 +497,13 @@ export class View {
           const v = this.snap.tasks.get(id)![field];
           return v === null ? null : Date.parse(v);
         };
-        return this.bucketGroups(sorted, msOf, "past", `No ${grouping[0]!.toUpperCase()}${grouping.slice(1)} Date`);
+        return this.bucketGroups(sorted, msOf, "past", `No ${grouping} date`);
       }
     }
   }
 
   /** Date buckets relative to today (empty buckets omitted). */
-  bucketGroups(ids: string[], msOf: (id: string) => number | null, direction: "past" | "future", noneTitle = "No Date"): OutlineGroup[] {
+  bucketGroups(ids: string[], msOf: (id: string) => number | null, direction: "past" | "future", noneTitle = "No date"): OutlineGroup[] {
     const today = this.d.todayKey;
     const todayNaive = dayKeyToNaive(today);
     const shift = (amount: number, unit: "day" | "month" | "year"): string => dayKeyOfNaive(addToNaive(todayNaive, amount, unit));

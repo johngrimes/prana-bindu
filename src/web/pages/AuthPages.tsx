@@ -20,23 +20,30 @@ export function LoginPage() {
   const error = params.get("error");
   const returnTo = params.get("returnTo") ?? "/";
   return (
-    <main className="flex min-h-full items-center justify-center bg-bg px-5 py-10">
-      <div className="w-full max-w-sm">
-        <div className="mb-8 flex flex-col items-center gap-3 text-center">
-          <Logo size={56} />
-          <p className="text-sm font-semibold tracking-wide text-muted">prana-bindu</p>
-          <h1 className="text-2xl font-semibold">{error ? "Not signed in" : "Signed out"}</h1>
+    <main className="gambol-auth" id="main" tabIndex={-1}>
+      <div className="gambol-auth-panel">
+        <div className="gambol-auth-brand">
+          <span className="gambol-brand-mark">
+            <Logo />
+          </span>
+          <h1>{error ? "Not signed in" : "Signed out"}</h1>
+          <p>prana-bindu</p>
         </div>
-        <div className="rounded-2xl border border-line bg-surface p-5 shadow-sm">
-          <a className="pb-btn pb-btn-primary w-full min-h-[48px] text-base" href={signInUrl(returnTo)}>
-            <Icon name="key" />
-            Sign in
-          </a>
-          {error && (
-            <p role="alert" className="mt-4 text-sm text-danger">
-              {ERRORS[error] ?? ERRORS.failed}
-            </p>
-          )}
+        <div className="gambol-card">
+          <div className="gambol-card-body">
+            <a className="gambol-btn gambol-btn-primary gambol-btn-lg gambol-btn-block" href={signInUrl(returnTo)}>
+              <Icon name="key" />
+              Sign in
+            </a>
+            {error && (
+              <div role="alert" className="gambol-alert gambol-alert-danger">
+                <Icon name="help" />
+                <div className="gambol-alert-body">
+                  <span className="gambol-alert-title">{ERRORS[error] ?? ERRORS.failed}</span>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </main>

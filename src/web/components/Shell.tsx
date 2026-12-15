@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState, type CSSProperties } from "react";
 import { NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router";
 import type { Perspective } from "../../shared/schemas";
 import { actions, usePerspectives, useSettings } from "../api/queries";
@@ -98,46 +98,32 @@ function railItems(perspectives: Perspective[], currentId: string | null): Persp
   return favorites;
 }
 
-function PerspectiveGlyph({ p, size = 22 }: { p: Perspective; size?: number }) {
-  return (
-    <span style={{ color: perspectiveColor(p) }} className="inline-flex">
-      <Icon name={perspectiveIcon(p)} size={size} />
-    </span>
-  );
-}
-
 function Rail({ perspectives, currentId }: { perspectives: Perspective[]; currentId: string | null }) {
   const items = railItems(perspectives, currentId);
   return (
-    <nav aria-label="Perspectives" className="hidden w-[68px] shrink-0 flex-col items-center gap-1 border-r border-line bg-surface-2 py-3 md:flex">
-      <div className="mb-3">
-        <Logo size={32} />
-      </div>
-      <div className="pb-scroll flex min-h-0 flex-1 flex-col items-center gap-1">
-        {items.map((p) => (
-          <NavLink
-            key={p.id}
-            to={perspectivePath(p)}
-            title={p.name}
-            aria-label={p.name}
-            className={({ isActive }) =>
-              `flex h-12 w-12 items-center justify-center rounded-xl transition-colors ${isActive ? "bg-surface shadow-sm ring-1 ring-line" : "hover:bg-surface"} ${
-                p.favorite ? "" : "opacity-70"
-              }`
-            }
-          >
-            <PerspectiveGlyph p={p} />
-          </NavLink>
-        ))}
-      </div>
-      <NavLink
-        to="/settings"
-        title="Settings"
-        aria-label="Settings"
-        className={({ isActive }) => `pb-icon-btn ${isActive ? "bg-surface text-fg" : ""}`}
-      >
-        <Icon name="gear" />
+    <nav className="gambol-rail" aria-label="Perspectives">
+      <NavLink to="/" className="gambol-brand" aria-label="Home">
+        <span className="gambol-brand-mark">
+          <Logo />
+        </span>
       </NavLink>
+      {items.map((p) => (
+        <NavLink
+          key={p.id}
+          to={perspectivePath(p)}
+          className="gambol-rail-item"
+          title={p.name}
+          aria-label={p.name}
+          style={{ "--gambol-tint": perspectiveColor(p) } as CSSProperties}
+        >
+          <Icon name={perspectiveIcon(p)} />
+        </NavLink>
+      ))}
+      <div className="gambol-rail-end">
+        <NavLink to="/settings" className="gambol-rail-item" title="Settings" aria-label="Settings">
+          <Icon name="gear" />
+        </NavLink>
+      </div>
     </nav>
   );
 }
@@ -148,24 +134,15 @@ function BottomBar({ perspectives, currentId }: { perspectives: Perspective[]; c
   const navigate = useNavigate();
   return (
     <>
-      <nav
-        aria-label="Perspectives"
-        className="pb-safe-bottom fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-surface/95 backdrop-blur md:hidden"
-      >
+      <nav className="gambol-tabbar" aria-label="Perspectives">
         {items.map((p) => (
-          <NavLink
-            key={p.id}
-            to={perspectivePath(p)}
-            className={({ isActive }) =>
-              `flex min-h-[56px] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] ${isActive ? "font-semibold text-fg" : "text-muted"}`
-            }
-          >
-            <PerspectiveGlyph p={p} size={22} />
-            <span className="max-w-full truncate px-1">{p.name}</span>
+          <NavLink key={p.id} to={perspectivePath(p)} className="gambol-tabbar-item">
+            <Icon name={perspectiveIcon(p)} />
+            <span>{p.name}</span>
           </NavLink>
         ))}
-        <button type="button" className="flex min-h-[56px] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] text-muted" onClick={() => setMore(true)}>
-          <Icon name="more" size={22} strokeWidth={3} />
+        <button type="button" className="gambol-tabbar-item" onClick={() => setMore(true)}>
+          <Icon name="more" />
           <span>More</span>
         </button>
       </nav>
@@ -178,12 +155,13 @@ function BottomBar({ perspectives, currentId }: { perspectives: Perspective[]; c
               navigate(perspectivePath(p));
             }}
           />
-          <div className="border-t border-line py-1">
+          <hr className="gambol-divider" />
+          <ul className="gambol-menu" role="menu" aria-label="Perspective actions">
             <MenuItem icon="plus" label="New perspective" onSelect={() => { setMore(false); navigate(NEW_PERSPECTIVE_PATH); }} />
             <MenuItem icon="gear" label="Settings" onSelect={() => { setMore(false); navigate("/settings"); }} />
             <MenuItem icon="help" label="Keyboard shortcuts" onSelect={() => { setMore(false); ui.set({ shortcuts: true }); }} />
             <MenuItem icon="logout" label="Sign out" onSelect={() => void signOut()} />
-          </div>
+          </ul>
         </Dialog>
       )}
     </>
@@ -196,22 +174,26 @@ const NEW_PERSPECTIVE_PATH = "/perspectives/new/edit";
 /** All perspectives with favourite stars (perspectives menu and mobile "More"). */
 export function PerspectiveList({ perspectives, onPick }: { perspectives: Perspective[]; onPick: (p: Perspective) => void }) {
   return (
-    <ul role="list" className="py-1">
+    <ul className="gambol-menu" aria-label="Perspectives">
       {sortPerspectives(perspectives).map((p) => (
-        <li key={p.id} className="flex items-center">
-          <button type="button" className="flex min-h-[48px] flex-1 items-center gap-3 px-4 text-left hover:bg-surface-2" onClick={() => onPick(p)}>
-            <PerspectiveGlyph p={p} />
-            <span className="flex-1">{p.name}</span>
-          </button>
-          <button
-            type="button"
-            className={`pb-icon-btn mr-1 ${p.favorite ? "text-gold" : "text-faint"}`}
-            aria-label={p.favorite ? `Remove ${p.name} from favorites` : `Add ${p.name} to favorites`}
-            aria-pressed={p.favorite}
-            onClick={() => void actions.patchPerspective(p.id, { favorite: !p.favorite })}
-          >
-            <Icon name="star" filled={p.favorite} size={18} />
-          </button>
+        <li key={p.id}>
+          <div className="gambol-row">
+            <button type="button" className="gambol-menu-item" onClick={() => onPick(p)}>
+              <span style={{ color: perspectiveColor(p) } as CSSProperties}>
+                <Icon name={perspectiveIcon(p)} />
+              </span>
+              <span>{p.name}</span>
+            </button>
+            <button
+              type="button"
+              className="gambol-btn gambol-btn-quiet gambol-btn-icon gambol-btn-flag"
+              aria-label={p.favorite ? `Remove ${p.name} from favourites` : `Add ${p.name} to favourites`}
+              aria-pressed={p.favorite}
+              onClick={() => void actions.patchPerspective(p.id, { favorite: !p.favorite })}
+            >
+              <Icon name="star" filled={p.favorite} />
+            </button>
+          </div>
         </li>
       ))}
     </ul>
@@ -225,24 +207,26 @@ function TimeZoneBanner() {
   const [dismissed, setDismissed] = useState(() => (dismissKey ? localStorage.getItem(dismissKey) === "1" : false));
   if (!settings || settings.timeZone === browserTz || dismissed || localStorage.getItem(dismissKey) === "1") return null;
   return (
-    <div role="region" aria-label="Time zone" className="flex flex-wrap items-center gap-2 border-b border-line bg-warn-soft px-4 py-2 text-sm">
-      <Icon name="globe" size={18} className="text-warn" />
-      <span className="min-w-0 flex-1">
+    <div role="region" aria-label="Time zone" className="gambol-banner gambol-banner-warning">
+      <Icon name="globe" />
+      <span className="gambol-banner-text">
         Your device is in <strong>{browserTz}</strong> but prana-bindu uses <strong>{settings.timeZone}</strong>. Floating dates follow the app setting.
       </span>
-      <button type="button" className="pb-btn md:min-h-[36px]" onClick={() => void actions.patchSettings({ timeZone: browserTz })}>
-        Use {browserTz}
-      </button>
-      <button
-        type="button"
-        className="pb-btn md:min-h-[36px]"
-        onClick={() => {
-          localStorage.setItem(dismissKey, "1");
-          setDismissed(true);
-        }}
-      >
-        Keep
-      </button>
+      <div className="gambol-banner-actions">
+        <button type="button" className="gambol-btn gambol-btn-sm" onClick={() => void actions.patchSettings({ timeZone: browserTz })}>
+          Use {browserTz}
+        </button>
+        <button
+          type="button"
+          className="gambol-btn gambol-btn-sm gambol-btn-quiet"
+          onClick={() => {
+            localStorage.setItem(dismissKey, "1");
+            setDismissed(true);
+          }}
+        >
+          Keep
+        </button>
+      </div>
     </div>
   );
 }
@@ -259,9 +243,10 @@ function PerspectivesMenu({ perspectives }: { perspectives: Perspective[] }) {
           navigate(perspectivePath(p));
         }}
       />
-      <div className="border-t border-line py-1">
+      <hr className="gambol-divider" />
+      <ul className="gambol-menu" role="menu" aria-label="Perspective actions">
         <MenuItem icon="plus" label="New perspective" onSelect={() => { close(); navigate(NEW_PERSPECTIVE_PATH); }} />
-      </div>
+      </ul>
     </Dialog>
   );
 }
@@ -286,18 +271,16 @@ export function Shell() {
   }, [location.pathname]);
 
   return (
-    <div className="flex h-full flex-col">
-      <a href="#pb-main" className="sr-only focus:not-sr-only focus:absolute focus:z-[90] focus:m-2 focus:rounded focus:bg-surface focus:p-2">
+    <div className="gambol-shell pb-root">
+      <a className="gambol-skip-link" href="#main">
         Skip to content
       </a>
       <TimeZoneBanner />
-      <div className="flex min-h-0 flex-1">
+      <div className="gambol-workspace">
         <Rail perspectives={perspectives} currentId={currentId} />
-        <div className="flex min-w-0 flex-1 flex-col pb-[calc(56px+env(safe-area-inset-bottom))] md:pb-0">
-          <Outlet />
-        </div>
+        <Outlet />
+        <BottomBar perspectives={perspectives} currentId={currentId} />
       </div>
-      <BottomBar perspectives={perspectives} currentId={currentId} />
       {quickEntry && <QuickEntry />}
       {quickOpen && <QuickOpen />}
       {shortcuts && <ShortcutsSheet />}

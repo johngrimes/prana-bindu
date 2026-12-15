@@ -138,7 +138,6 @@ export function Outline({
   // Rows placed by pending writes (new, moved or restored ones) are not leaving just because the server lacks them yet.
   const placed = useMemo(() => new Set(changes.flatMap((c) => (c.kind === "row" && c.at ? [c.id] : []))), [changes]);
   const leaving = useMemo(() => leavingRows(merged, groups, state.sticky, projectIds, placed), [merged, groups, state.sticky, projectIds, placed]);
-  const disclosureColumn = flat.some((r) => r.hasChildren);
   const mergedRef = useRef(merged);
   const flatRef = useRef(flat);
   const groupsRef = useRef(groups);
@@ -677,29 +676,33 @@ export function Outline({
   const totalRows = flat.length;
 
   return (
-    <div ref={containerRef} data-outline className="pb-2" onClick={(e) => {
-      if (e.target === e.currentTarget) ui.set({ selection: [], anchor: null });
-    }}>
+    <div
+      ref={containerRef}
+      data-outline
+      className="pb-outline"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) ui.set({ selection: [], anchor: null });
+      }}
+    >
       {totalRows === 0 && (
-        <p className="px-6 py-16 text-center text-muted" data-testid="empty-state">
-          {emptyText}
-        </p>
+        <div className="gambol-empty" data-testid="empty-state">
+          <p className="gambol-empty-text">{emptyText}</p>
+        </div>
       )}
-      <div role="tree" aria-label={label} aria-multiselectable="true">
+      <div role="tree" aria-label={label} aria-multiselectable="true" className="gambol-tree">
         {display.map(({ group, rows }) =>
           rows.length === 0 ? null : (
-            <section key={group.key} role="group" aria-label={group.title || label} className="mb-3">
+            <section key={group.key} role="group" aria-label={group.title || label}>
               {group.title && group.kind !== "project" && !(display.length === 1 && group.kind === "none") && (
                 <div
-                  className={`sticky top-0 z-[1] flex min-h-[40px] items-center gap-2 border-b border-line bg-bg/95 px-4 pt-2 text-sm font-semibold backdrop-blur ${
-                    dndKey === `${group.kind}:${group.key}` ? "ring-2 ring-inset ring-accent" : ""
-                  }`}
+                  className="gambol-tree-group"
                   data-testid="group-header"
+                  data-drop={dndKey === `${group.kind}:${group.key}` ? (dndPos ?? undefined) : undefined}
                   {...(group.kind === "tag" && group.key !== "untagged" ? { "data-drop-kind": "tag", "data-drop-id": group.key, "data-drop-modes": "inside" } : {})}
                 >
-                  {group.kind === "tag" && <Icon name="tag" size={15} className="text-muted" />}
-                  {group.kind === "date" && <Icon name="calendar" size={15} className="text-muted" />}
-                  <h3 className="flex-1">{(group.kind === "tag" && tags.get(group.key)?.name) || group.title}</h3>
+                  {group.kind === "tag" && <Icon name="tag" small />}
+                  {group.kind === "date" && <Icon name="calendar" small />}
+                  <h3>{(group.kind === "tag" && tags.get(group.key)?.name) || group.title}</h3>
                   {groupHeaderExtra?.(group)}
                 </div>
               )}
@@ -716,7 +719,11 @@ export function Outline({
                       : undefined;
                 return (
                   // A finished occurrence's stand-in cannot be used until the server's copy replaces it.
-                  <div key={`${group.key}/${dr.row.id}`} className={isGroupHead ? "sticky top-0 z-[1]" : undefined} inert={isOccurrenceStandIn(dr.row.id) || undefined}>
+                  <div
+                    key={`${group.key}/${dr.row.id}`}
+                    className={isGroupHead ? "pb-tree-project-head" : undefined}
+                    inert={isOccurrenceStandIn(dr.row.id) || undefined}
+                  >
                     <Row
                       row={dr.row}
                       title={rowTitle(dr.row)}
@@ -725,7 +732,6 @@ export function Outline({
                       selected={selection.includes(key)}
                       editing={editingId === dr.row.id && (selection.includes(key) || selection.length === 0)}
                       hasChildren={dr.hasChildren}
-                      disclosureColumn={disclosureColumn}
                       reordering={reordering}
                       leaving={leaving.has(`${dr.groupKey}/${dr.row.id}`)}
                       collapsed={!!collapsed[`${dr.groupKey}/${dr.row.id}`]}
@@ -745,12 +751,12 @@ export function Outline({
         )}
       </div>
       {menu && (
-        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} label="Row actions" align="right" width={220}>
-          <div role="menu" className="py-1">
+        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} label="Row actions" align="right">
+          <ul className="gambol-menu" role="menu">
             {(menu.row.kind === "task" || menu.row.kind === "project") && (
               <MenuItem
                 icon="plus"
-                label="New Action"
+                label="New action"
                 onSelect={() => {
                   const dr = findRow(menu.row.id);
                   setMenu(null);
@@ -761,14 +767,14 @@ export function Outline({
             <MenuItem
               icon="trash"
               danger
-              label={menu.row.kind === "project" ? "Delete Project" : menu.row.kind === "folder" ? "Delete Folder" : menu.row.kind === "tag" ? "Delete Tag" : "Delete"}
+              label={menu.row.kind === "project" ? "Delete project" : menu.row.kind === "folder" ? "Delete folder" : menu.row.kind === "tag" ? "Delete tag" : "Delete"}
               onSelect={() => {
                 const k = rowKey(menu.row);
                 setMenu(null);
                 void deleteKeys([k]);
               }}
             />
-          </div>
+          </ul>
         </Popover>
       )}
     </div>
