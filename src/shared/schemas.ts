@@ -520,11 +520,11 @@ export const LastImport = z.object({ run: ImportRun.nullable() });
 export const AuthSession = z.object({ authenticated: z.literal(true), via: z.enum(["session", "bearer"]) });
 export type AuthSession = z.infer<typeof AuthSession>;
 
-/** `GET /auth/config`: how native clients (iOS, Scriptable) sign in with the external OAuth server. */
+/** `GET /auth/config`: how native clients (the Scriptable widget) sign in with the external OAuth server. */
 export const AuthConfigInfo = z.object({
   /** Issuer of the OAuth 2.0 / OIDC server; its metadata is at `<issuer>/.well-known/openid-configuration`. */
   issuer: z.string(),
-  /** Public client id for native apps; null when the server has none configured. */
+  /** Public client id for the Scriptable widget; null when the server has none configured. */
   clientId: z.string().nullable(),
   /** RFC 8707 resource to request tokens for: `<origin>/mcp`, which the REST API accepts too. */
   resource: z.string(),

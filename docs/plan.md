@@ -35,7 +35,6 @@ src/
 e2e/          Playwright specs
 scriptable/   iOS home-screen widget for Scriptable (one self-contained script, spec §13); test/ has a mock
               Scriptable runtime for tests and an HTML renderer for `npm run widget:preview`
-ios/          native iOS app, widget, extensions and watch app (spec §16; see "iOS app" below)
 ```
 
 Dependency direction: `web → shared`; `server, mcp, cli → domain → db, storage`; `cli → maildrop → domain`; `importer → domain/db, storage`. Domain never imports server/mcp/web/maildrop.
@@ -50,7 +49,7 @@ Dependency direction: `web → shared`; `server, mcp, cli → domain → db, sto
 | `PRANA_OIDC_ISSUER` | — | sign-in server's issuer (exact `iss`); required by `serve` together with the next three |
 | `PRANA_OIDC_CLIENT_ID` / `PRANA_OIDC_CLIENT_SECRET` | — | confidential client for browser sign-in |
 | `PRANA_OIDC_ALLOWED_SUBJECTS` | — | comma-separated `sub` allowlist |
-| `PRANA_OIDC_PUBLIC_CLIENT_ID` | — | public client for native apps, published by `GET /api/v1/auth/config` |
+| `PRANA_OIDC_PUBLIC_CLIENT_ID` | — | public client for the Scriptable widget, published by `GET /api/v1/auth/config` |
 | `PRANA_BLOB_DRIVER` | `fs` | `fs` or `s3` |
 | `PRANA_S3_ENDPOINT` | — | e.g. `https://s3.example.com` |
 | `PRANA_S3_REGION` | — | e.g. `us-east-1` |
@@ -70,7 +69,7 @@ Dependency direction: `web → shared`; `server, mcp, cli → domain → db, sto
 - Browser sign-in: `GET /api/v1/auth/login?returnTo=` stores a pending login in `oidc_logins` (sha256 of `state`, nonce, PKCE verifier, same-origin `returnTo`, 10 min expiry), sets the `pb_login` cookie (the `state`, path `/api/v1/auth/callback`) and redirects to the IdP as a confidential client (scope `openid`, PKCE S256). `GET /api/v1/auth/callback` requires the cookie to match `state` and an `iss` parameter (when sent) to match the issuer, consumes the pending login, redeems the code (client_secret_basic, or client_secret_post when the IdP only supports that), verifies the ID token (signature, `iss`, `aud` = client id, `exp`, nonce) and checks `sub` against the allowlist. Failures redirect to `/login?error=access_denied|forbidden|idp_unavailable|failed`.
 - Sessions: `sessions` (sha256 of the id, the IdP `sub`, HttpOnly SameSite=Lax cookie `pb_session`, Secure on https, 30 day sliding, extended at most hourly). A session whose `sub` has left the allowlist is deleted on use. `POST /api/v1/auth/logout` deletes it and returns the IdP's `end_session_endpoint` (with `client_id` and `post_logout_redirect_uri=<origin>/login`) or null.
 - Bearer: `Authorization: Bearer <JWT>` on `/api/v1` and `/mcp`; verified against the IdP's JWKS with `iss`, `exp` (required), 30 s clock tolerance, `aud` ∈ {`<origin>`, `<origin>/mcp`}, and a `type` claim, when present, must be `access`. Invalid → 401 `invalid_token` with an RFC 9728 `WWW-Authenticate` challenge; a `sub` outside the allowlist → 403 `forbidden`; discovery or JWKS retrieval failing → 502 `idp_unavailable`. A bearer header never falls back to the cookie; `/mcp` never accepts the cookie.
-- API: session cookie (SPA, with CSRF protection via required custom header `X-Requested-With: prana-bindu` on unsafe methods) or a bearer token. `GET /api/v1/auth/config` (public) gives native clients the issuer, the public client id, the resource (`<origin>/mcp`, so that single-audience servers such as Signet issue one kind of token for every client) and scopes (`openid offline_access`); the iOS app and the Scriptable widget sign in with the authorization code flow and PKCE.
+- API: session cookie (SPA, with CSRF protection via required custom header `X-Requested-With: prana-bindu` on unsafe methods) or a bearer token. `GET /api/v1/auth/config` (public) gives native clients the issuer, the public client id, the resource (`<origin>/mcp`, so that single-audience servers such as Signet issue one kind of token for every client) and scopes (`openid offline_access`); the Scriptable widget signs in with the authorization code flow and PKCE.
 - Web: `/login` is shown only after signing out or a failed sign-in; any other unauthenticated visit goes straight to `/api/v1/auth/login`.
 - Tests sign in through `test/fake-idp.ts`, an in-repo OIDC provider (discovery, JWKS, PKCE, refresh rotation, RFC 8707 audiences or one fixed audience, dynamic registration, end-session, `/test/*` controls).
 
@@ -149,50 +148,3 @@ Blob GC deletes an object only when no `attachments` row **and** no undo-journal
 - Vitest for unit/integration tests (`*.test.ts` next to the code). API tests use `app.request()` against `openDatabase(":memory:")` and an in-memory/temp-dir `FsBlobStore`.
 - Playwright e2e (`e2e/`) starts `test/fake-idp.ts` and the built server on a temp data dir with `PRANA_ORIGIN=http://localhost:<port>`, signs in through the fake IdP (no login page), and drives the major flows at mobile (390×844) and desktop viewports.
 - The importer has a committed synthetic fixture under `test/fixtures/` (no personal data). The real sample backup (`/tmp/pb-import/OmniFocus.zip`) is used only in a local, opt-in test (`PRANA_SAMPLE_OFOCUS=/path`).
-
-## iOS app
-
-The native client (spec §16) lives in `ios/`. It is a REST client of `/api/v1` with a bearer token and shares no code with the TypeScript tree; the web app's pure logic is ported to Swift, with its test vectors, so that both clients behave the same. Swift 6 language mode with complete strict concurrency; iOS and watchOS 26 minimum.
-
-```
-ios/
-  Prana.xcodeproj  Xcode project with folder-synchronised groups (PBXFileSystemSynchronizedRootGroup): a file added to
-                   a target's folder is built without editing project.pbxproj. Shared schemes Prana and PranaWatch
-  Config/          Base.xcconfig (shared build settings, PRANA_BUNDLE_ID, PRANA_APP_GROUP; ends with
-                   `#include? "Local.xcconfig"`, the gitignored per-developer DEVELOPMENT_TEAM), and every target's
-                   Info.plist and entitlements
-  SharedResources/ asset catalogue with the app icon
-  PranaKit/        local Swift package (iOS, macOS and watchOS 26) with everything that isn't a view; `swift test`
-                   runs on macOS
-  Prana/           the iOS app (SwiftUI): App (entry, sign-in, keyboard commands), Shell, Outline, Inspector,
-                   Perspectives (pages, sidebars, view options), Editor (perspective editor), Settings, QuickEntry,
-                   Intents (Add to Inbox App Intent, watch and widget sync)
-  PranaWidget/     WidgetKit Forecast widget
-  PranaShare/      share extension
-  PranaWatch/      watchOS app and its Add to Inbox intent
-  PranaUITests/    XCUITests against a real server
-```
-
-Targets: `Prana` (iOS app; embeds `PranaWidget` and `PranaShare` as app extensions and `PranaWatch` as its watch app), `PranaWidget`, `PranaShare`, `PranaWatch` and `PranaUITests`. All of them link `PranaKit`. The `Prana` scheme builds the app with its extensions and watch app and tests `PranaUITests`; the `PranaWatch` scheme builds the watch app alone.
-
-Signing: simulator builds need no team (`CODE_SIGN_IDENTITY` is `-`). The app, widget and share extension share the App Group `$(PRANA_APP_GROUP)` (widget cache) and the Keychain access group `$(AppIdentifierPrefix)$(PRANA_BUNDLE_ID)` (credentials); the watch app has its own Keychain group. The groups reach the code through the Info.plist keys `AppGroupIdentifier` and `KeychainAccessGroup`. When the build has no usable group (unsigned builds, tests), `KeychainCredentialStore` uses the default group and the widget cache falls back to the caches directory.
-
-### PranaKit
-
-| Folder | Contents |
-|---|---|
-| `Models/` | `Codable` mirrors of `src/shared/schemas.ts` with the same JSON field names (the task type is `TaskItem`, as Swift has `Task`). Date values stay the strings the server sends, fixed or floating. Server enums are `OpenEnum` structs and open JSON (perspective rules) is `JSONValue`, so unknown values decode and round-trip. `Route` and `DeepLink` (`prana://` links, mirroring the web routes). |
-| `API/` | `APIClient` (origin + a `TokenManager`, which supplies the access token and refreshes it; `send` returns the decoded value and `UndoHeaders` from `X-Undo-Steps`, `X-Undo-Step`, `X-Undo-Previous`; throws `APIError`: `server`, `unauthorized`, `transport`, `decoding`) and `Endpoints`, one constructor per REST operation the app uses, including multipart uploads. |
-| `Credentials/` | `Credentials` (origin plus the OAuth token set: access and refresh token, expiry, token endpoint, client id, resource), `OAuth` (discovery, PKCE authorization URL, callback checks, code exchange and refresh), `TokenManager` (refresh before expiry and once after a 401, serialised in-process and across processes with `flock` on a lock file in the App Group container; `invalid_grant` signs out), the `CredentialStore` protocol, `KeychainCredentialStore` (one generic-password item in the shared access group) and `InMemoryCredentialStore` for tests. |
-| `Store/` | `AppStore` (`@MainActor @Observable`): `base` (last server data, a `CacheState`), the `WriteQueue`, and `state` = `base` with every pending write's `[Change]` laid over it (port of `src/web/lib/optimistic.ts`); views read `state` only. `WriteQueue` ports `src/web/lib/writes.ts`: a serial main lane in gesture order and an upload lane, an `Idempotency-Key` per write, retries of transport errors and 5xx after 0.5, 1.5 and 3 s, "Saving…" after 2 s, rollback of a failed write and every later one with one toast, and a refresh after the queue drains that releases the previews of landed writes. Undo reconciliation: each journaled write records an `UndoStep` (snapshots of the state before and after); undo and redo apply this device's step at once while no step made elsewhere lies between it and the server's newest step (`undoId`, followed back through each own step's `X-Undo-Previous`); otherwise the device forgets its own steps and calls the server's undo or redo. A 401 that survives a token refresh, or a refused refresh, deletes the credentials and signs out. Typed mutation methods (`AppStore+Mutations`, `+Outline`, `+Inspector`), `OutlineRows`, `Drafts` (client ids) and `AccountSettings` (the last import, read from the server). |
-| `Dates/` | `DateTime` (port of `src/shared/datetime.ts`: fixed and floating values, IANA zones) and `DateDisplay` (the web app's date and chip formatting). |
-| `NL/` | `NaturalLanguage`, the port of `src/shared/nlparse.ts` and `src/web/lib/nl.ts` (spec §7). |
-| `Logic/` | Pure ports of the web app's logic: outline operations, display and key mapping (`OutlineOps*`), repeat editing and summaries, perspective rules and the editor draft, fuzzy matching and smart match, the review model, sidebar trees and moves, the Forecast page, view options, the inspector model, Quick Entry, settings options, shell navigation and the keyboard shortcut table. |
-| `Forecast/` | The widget's model (strip, rows, chips) and loader with its per-origin cache (port of `scriptable/prana-bindu-forecast.js`). |
-| `Capture/` | `InboxCapture` and `CaptureDraft` (Add to Inbox for Siri, the share extension and the watch), `ItemProviderFile` (files from drag and drop and the share sheet), `CredentialSync` (the WatchConnectivity context that carries the credentials to the watch) and `AppGroup`. |
-
-### Testing
-
-- PranaKit: Swift Testing (`import Testing`) in `ios/PranaKit/Tests/PranaKitTests`, run with `swift test` on macOS. Ports of the TypeScript test vectors (`nlparse.test.ts` including its date-time block, `outlineOps`, `outlineModel`, `reviewModel`, the Scriptable widget's) keep the two clients in step; JSON fixtures recorded from a real server are in `Fixtures/`. The API client and the store are tested through a stub `URLProtocol`, with no network.
-- `PranaUITests`: a few XCUITest flows per area (shell, outline, Quick Entry, review, settings, extensions) against a real server. The test runner reads `PRANA_UITEST_ORIGIN` (the server) and `PRANA_UITEST_IDP` (the fake OAuth provider `test/fake-idp.ts`), passed to `xcodebuild` as `TEST_RUNNER_PRANA_UITEST_ORIGIN` and `TEST_RUNNER_PRANA_UITEST_IDP`, mints token sets from the provider's `POST /test/tokens` and gives the app one as launch environment (`PRANA_UITEST_ACCESS_TOKEN`, `PRANA_UITEST_REFRESH_TOKEN`, `PRANA_UITEST_EXPIRES_IN`), so each run starts signed in; without them the tests are skipped. Debug builds have launch hooks for what a simulator test can't drive: `PRANA_UITEST_ADD_TO_INBOX` runs the App Intent's body (an unsigned build can't run App Shortcuts), `PRANA_UITEST_TEXT`/`PRANA_UITEST_SUBMIT` fill in and submit the watch app's field, and `PRANA_UITEST_DRAG_FILE` shows a chip that drags that file as Files does (a test can't put Files beside the app).
-- CI: the `ios` job in `.github/workflows/ci.yml` runs on `macos-26` with Xcode 26. It builds the server, runs `swift test`, starts the fake OAuth provider (`test/fake-idp.ts`) and the built server (with `PRANA_OIDC_*` pointing at it) on a temporary data directory with `test/fixtures/synthetic-ofocus.zip` imported, runs `xcodebuild test` on the `Prana` scheme in an iPhone simulator, then the iPad-only UI tests (`KeyboardUITests`, `SidebarDropUITests`, `PadShellUITests`, `AttachmentDropUITests`: hardware keyboard, sidebar drops, the portrait split view, a file dropped on the inspector's attachments) in an iPad Pro 11-inch simulator, and builds the `PranaWatch` scheme for the watchOS simulator. On failure it uploads both result bundles and the server log.

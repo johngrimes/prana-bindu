@@ -131,7 +131,7 @@ describe("createApp", () => {
       expect(res.headers.get("www-authenticate")).toBe(`Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp"`);
     });
 
-    // Native clients (the iOS share extension and App Intents) send exactly this: bearer JSON, no CSRF header.
+    // Native clients (the Scriptable widget) send exactly this: bearer JSON, no CSRF header.
     it("accepts a bearer JSON POST to /tasks without the CSRF header, and rejects an expired token", async () => {
       const send = (token: string, name: string) =>
         app.request("/api/v1/tasks", {

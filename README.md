@@ -5,8 +5,7 @@ A single-user, mobile-first task manager with projects, tags, perspectives, Fore
 - a JSON **REST API** with an OpenAPI 3.1 description,
 - an **MCP server** (streamable HTTP and stdio) so AI assistants can read and manage your tasks,
 - a one-way **importer** for OmniFocus `.ofocus` backups,
-- a native **iOS app** for iPhone and iPad, with a Forecast widget, an Add to Inbox action for Siri, a share extension and an Apple Watch app,
-- a **Scriptable widget** for the iOS home screen, for people who don't install the app,
+- a **Scriptable widget** for the iOS home screen,
 - **Mail Drop**: email a secret address to add an inbox item (needs a Fastmail account).
 
 One Node process serves the web app, the API (`/api/v1`) and MCP (`/mcp`). Data lives in SQLite; attachments go to the local filesystem or to any S3-compatible object store. Sign-in is handled by an OAuth 2.0 / OpenID Connect server that you run, such as [Signet](https://github.com/aehrc/signet): see [Sign-in](#sign-in).
@@ -66,7 +65,7 @@ Everything is configured with environment variables (see [`.env.example`](.env.e
 | `PRANA_OIDC_ISSUER` | — | Issuer URL of the [sign-in server](#sign-in), exactly as it appears in its tokens. Required by `serve` |
 | `PRANA_OIDC_CLIENT_ID` / `PRANA_OIDC_CLIENT_SECRET` | — | The web app's confidential client at the sign-in server. Required by `serve` |
 | `PRANA_OIDC_ALLOWED_SUBJECTS` | — | Comma-separated `sub` values of the accounts allowed in. Required by `serve` |
-| `PRANA_OIDC_PUBLIC_CLIENT_ID` | — | Public client the iOS app and the Scriptable widget sign in with. Without it, they can't sign in |
+| `PRANA_OIDC_PUBLIC_CLIENT_ID` | — | Public client the Scriptable widget signs in with. Without it, it can't sign in |
 | `PRANA_TIMEZONE` | server's zone | Default for the `timeZone` setting (IANA name, e.g. `Europe/London`) |
 | `PRANA_BLOB_DRIVER` | `fs` | Attachment storage: `fs` or `s3` |
 | `PRANA_S3_ENDPOINT` | — | S3 endpoint URL (required for `s3`) |
@@ -97,10 +96,10 @@ Every client asks for the resource `<origin>/mcp` (RFC 8707), so a server that i
 | Client | Type | Settings |
 |---|---|---|
 | Web app (`PRANA_OIDC_CLIENT_ID`, `PRANA_OIDC_CLIENT_SECRET`) | Confidential | Redirect URI `<origin>/api/v1/auth/callback`; authorization code grant with PKCE; scope `openid`. If the server has an end-session endpoint, allow the post-logout redirect URI `<origin>/login` |
-| Apps (`PRANA_OIDC_PUBLIC_CLIENT_ID`) | Public | Redirect URIs `au.id.grimes.prana-bindu:/oauth/callback` (iOS app) and `scriptable:///run/prana-bindu-forecast` (Scriptable widget); authorization code (PKCE) and refresh token grants; scopes `openid offline_access` |
+| Scriptable widget (`PRANA_OIDC_PUBLIC_CLIENT_ID`) | Public | Redirect URI `scriptable:///run/prana-bindu-forecast`; authorization code (PKCE) and refresh token grants; scopes `openid offline_access` |
 | Each MCP client, e.g. Claude | Confidential | Only when the server doesn't allow dynamic client registration (Signet allows it only for clients vouched for by a trust anchor). For Claude: redirect URIs `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback`; scopes `openid offline_access`, which Signet should also set as the client's default scopes. Enter the client id and secret in the connector's advanced settings |
 
-The apps need refresh tokens. Signet's baseline policy grants `offline_access` to confidential clients only, so add a grant rule to the endpoint's policy that grants it to public clients too. Give each account that may sign in access to the endpoint.
+The widget needs refresh tokens. Signet's baseline policy grants `offline_access` to confidential clients only, so add a grant rule to the endpoint's policy that grants it to public clients too. Give each account that may sign in access to the endpoint.
 
 Then set `PRANA_OIDC_ALLOWED_SUBJECTS` to your account's `sub`. If you don't know it, set any value, sign in once, and read it from the server log: `sign-in: The account <sub> is not allowed to use this server`. Anyone else who can sign in at the sign-in server gets "This account is not allowed to use prana-bindu".
 
@@ -154,41 +153,9 @@ Claude Desktop (`claude_desktop_config.json`):
 
 With the `s3` blob driver, give the stdio server the same `PRANA_BLOB_DRIVER` and `PRANA_S3_*` variables so that it can read attachment content.
 
-## iOS app
-
-Prana (in [`ios/`](ios)) is a native SwiftUI app for iPhone and iPad with the same features as the web app: every perspective, the outline and inspector, Review, the perspective editor, Quick Entry and Settings. It uses iOS controls and gestures (swipe a row to complete, flag or delete it, long-press for its menu), and an iPad with a hardware keyboard has the web app's keyboard shortcuts. It also includes:
-
-- a **Forecast widget** (medium and large) that works like the [Scriptable widget](#scriptable-widget),
-- an **Add to Inbox** action for Siri and the Shortcuts app ("Add to Prana inbox"), which adds what you say, word for word, as an inbox item,
-- a **share extension**: share text, a web page, photos or files to Prana to make an inbox item, with the files as attachments,
-- an **Apple Watch app**: one screen to dictate or scribble an inbox item, and the same Add to Inbox action.
-
-`prana://` links open the app at the same places as the web app's paths, for example `prana://forecast?day=TODAY` or `prana://inbox?quickEntry=1`. Details: `docs/spec.md` §16.
-
-To sign in, enter your server's address and tap **Sign In**. The app opens your [sign-in server](#sign-in)'s page in a sheet; after you sign in there, it stores the tokens it gets in the iOS Keychain, where the widget, the share extension and Siri also use them. The server needs `PRANA_OIDC_PUBLIC_CLIENT_ID`; without it the app says "This server isn't set up for app sign-in". The app keeps itself signed in by refreshing its tokens. If the sign-in server stops accepting them (for example, you revoked the app's access there), the app returns to the sign-in screen with "Signed out: sign in again", and the widget asks you to sign in.
-
-When a paired Apple Watch has the app, the app signs it in straight after you sign in on the phone. iOS asks once more to open the sign-in page, which usually closes by itself because you are already signed in. The Watch gets its own tokens and refreshes them itself. If that second sign-in fails or you cancel it, the phone stays signed in; use **Settings → Sign In on Apple Watch** to try again. Signing out on the phone also signs out the Watch.
-
-The app only works while it can reach the server, and keeps its data in memory. As in the web app, changes show at once and are sent in the background. A change the server rejects, or that can't be sent within about 5 seconds, is undone with a message (`docs/spec.md` §2).
-
-To build and run it, you need Xcode 26 or later (the app needs iOS 26 and watchOS 26):
-
-1. Open `ios/Prana.xcodeproj`, choose the **Prana** scheme and an iPhone or iPad simulator, and run. Simulator builds need no signing team. The **PranaWatch** scheme runs the Watch app in a watchOS simulator.
-2. To run on a device, create `ios/Config/Local.xcconfig` (it is gitignored, and `ios/Config/Base.xcconfig` includes it) with your team:
-
-   ```
-   DEVELOPMENT_TEAM = ABCDE12345
-   ```
-
-   On a device, the App Group and the shared Keychain group, through which the widget, the share extension and Siri use the app's sign-in, need a signing team. Siri and the Shortcuts app also run the Add to Inbox action only in a signed build. If the bundle identifiers (`au.id.grimes.prana-bindu` and its `.widget`, `.share` and `.watchkitapp` extensions) belong to another team, also set `PRANA_BUNDLE_ID` and `PRANA_APP_GROUP` in that file.
-
-The Watch app is embedded in the iPhone app and installs with it. The [Scriptable widget](#scriptable-widget) below remains available for people who don't install the app.
-
 ## Scriptable widget
 
 [`scriptable/prana-bindu-forecast.js`](scriptable/prana-bindu-forecast.js) is an iOS home-screen widget for [Scriptable](https://scriptable.app). It shows a strip of Past, Today, the next four days and Future, with item counts and one dot per due item (red overdue, yellow due soon, grey otherwise), followed by Today's items: 2 in the medium size, 8 in large. Tapping a column opens that day in Forecast, tapping an item opens Today, and the "+" button opens Quick Entry (`/forecast?quickEntry=1`). Details: `docs/spec.md` §13.
-
-The [iOS app](#ios-app) has its own Forecast widget, which needs no Scriptable.
 
 To install the Scriptable widget:
 
@@ -288,29 +255,9 @@ The iOS home-screen icon `src/web/public/apple-touch-icon.png` (180×180, opaque
 npx playwright screenshot --viewport-size=180,180 "file://$PWD/src/web/icons/apple-touch-icon.svg" src/web/public/apple-touch-icon.png
 ```
 
-The iOS app's logic lives in the PranaKit Swift package (`ios/PranaKit`), whose tests (Swift Testing) run on macOS:
-
-```sh
-cd ios/PranaKit && swift test
-```
-
-The UI tests (`ios/PranaUITests`) drive the app in the iOS simulator against a real server that signs in through the fake sign-in server below. Start both, import the synthetic fixture (as the `ios` CI job does), then pass their addresses to the test runner. Each test gets fresh tokens from the fake sign-in server and launches the app with them, so the sign-in sheet never shows. Without the addresses, the UI tests are skipped.
-
-```sh
-npm run build
-npx tsx test/fake-idp.ts --port 4999 &
-export PRANA_DATA_DIR=/tmp/pb-ui PRANA_PORT=3999 PRANA_OIDC_ISSUER=http://localhost:4999 \
-  PRANA_OIDC_CLIENT_ID=prana-web PRANA_OIDC_CLIENT_SECRET=prana-web-secret \
-  PRANA_OIDC_PUBLIC_CLIENT_ID=prana-native PRANA_OIDC_ALLOWED_SUBJECTS=user-1
-node dist/server/cli/main.js import test/fixtures/synthetic-ofocus.zip
-node dist/server/cli/main.js serve &
-TEST_RUNNER_PRANA_UITEST_ORIGIN=http://localhost:3999 TEST_RUNNER_PRANA_UITEST_IDP=http://localhost:4999 \
-  xcodebuild test -project ios/Prana.xcodeproj -scheme Prana -destination 'platform=iOS Simulator,name=iPhone 17'
-```
-
 Tests sign in through `test/fake-idp.ts`, a small OpenID Connect server that stands in for Signet. It signs in one configurable account without a login page, supports PKCE, refresh token rotation and resource indicators (with `--audience`, one audience only, like a Signet endpoint), and mints tokens directly at `POST /test/tokens`.
 
-CI (`.github/workflows/ci.yml`) runs lint, typecheck, unit tests, build, e2e, and a Docker build that starts the image and probes it. Its `ios` job, on macOS, runs the PranaKit tests, builds the app and runs the UI tests against a server started from the build, and builds the Watch app.
+CI (`.github/workflows/ci.yml`) runs lint, typecheck, unit tests, build, e2e, and a Docker build that starts the image and probes it.
 
 On every push to `main`, the `docker` job pushes the image to `ghcr.io/johngrimes/prana-bindu:sha-<commit>`. Once the tests pass, the `chart` job pushes the Helm chart with that image as its default to `oci://ghcr.io/johngrimes/charts/prana-bindu`, versioned `<Chart.yaml version>-main.<run number>`, so a GitOps tool can follow the newest version.
 

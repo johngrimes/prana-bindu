@@ -1,5 +1,5 @@
-// A test-only OpenID Connect provider standing in for Signet (or any OIDC server) in unit, e2e, Scriptable and iOS UI
-// tests. It signs in one configurable user without any login page: `/authorize` redirects straight back with a code.
+// A test-only OpenID Connect provider standing in for Signet (or any OIDC server) in unit, e2e and Scriptable tests.
+// It signs in one configurable user without any login page: `/authorize` redirects straight back with a code.
 //
 // Supported: discovery (OIDC and RFC 8414), JWKS, authorization code with PKCE S256, refresh token rotation, RFC 8707
 // resource indicators (the access token's `aud` is the requested resource or, with `audience`, always that one, as

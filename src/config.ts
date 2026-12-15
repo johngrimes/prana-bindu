@@ -27,7 +27,7 @@ export interface OidcConfig {
   /** Confidential client for browser sign-in; its redirect URI is `<origin>/api/v1/auth/callback`. */
   clientId: string;
   clientSecret: string;
-  /** Public client published to native apps (iOS, Scriptable) through `/api/v1/auth/config`. */
+  /** Public client published to the Scriptable widget through `/api/v1/auth/config`. */
   publicClientId?: string;
   /** IdP `sub` values allowed in; everyone else is refused. */
   allowedSubjects: string[];

@@ -13,8 +13,3 @@ research/evidence/
 *.sqlite-*
 *.db
 *.db-*
-ios/**/.build/
-ios/**/.swiftpm/
-ios/**/xcuserdata/
-ios/DerivedData/
-ios/Config/Local.xcconfig
