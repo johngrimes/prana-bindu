@@ -263,7 +263,7 @@ export function ProjectsSidebar({ showDropped }: { showDropped: boolean }) {
         )}
       </ul>
       <div className="gambol-sidenav-footer">
-        <button type="button" className="gambol-btn gambol-btn-block" aria-haspopup="menu" onClick={(e) => setMenuAnchor(e.currentTarget)}>
+        <button type="button" className="gambol-btn gambol-btn-block pb-sidenav-action" aria-haspopup="menu" onClick={(e) => setMenuAnchor(e.currentTarget)}>
           <Icon name="plus" /> New
         </button>
       </div>
@@ -387,7 +387,7 @@ export function TagsSidebar({ basePath, showDropped = false, allowCreate = true 
       </ul>
       {allowCreate && (
         <div className="gambol-sidenav-footer">
-          <button type="button" className="gambol-btn gambol-btn-block" onClick={newTag}>
+          <button type="button" className="gambol-btn gambol-btn-block pb-sidenav-action" onClick={newTag}>
             <Icon name="plus" /> New tag
           </button>
         </div>

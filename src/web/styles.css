@@ -49,6 +49,12 @@ body {
   }
 }
 
+/* A leading Lucide icon has a sixth of its box as optical padding; cancel the
+   leading part so the icon and label are centred by their visible edges. */
+.pb-sidenav-action > .gambol-icon:first-child {
+  margin-inline-start: calc(var(--size-icon) / -6);
+}
+
 /* The outline keeps its rows full width and lets the main column scroll it with its bottom padding. */
 .pb-outline {
   display: flex;
