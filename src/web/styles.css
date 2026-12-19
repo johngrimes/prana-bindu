@@ -102,6 +102,16 @@ body {
   }
 }
 
+/* The sheet is a flex column: the Done bar must not shrink below its padded height when the inspector is tall. */
+.pb-mobile-inspector > .gambol-subbar {
+  flex: none;
+
+  /* Pull Done left by its padding and border, so its chevron lines up with the inspector content. */
+  & > .gambol-btn-quiet:first-child {
+    margin-inline-start: calc(-1 * (var(--space-3) + var(--border-width)));
+  }
+}
+
 /* Fixed portal anchors paint above the workspace (which creates its own layers). */
 .pb-popover-anchor {
   z-index: var(--z-overlay);

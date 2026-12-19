@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, row, test, uniq } from "./fixtures";
 
 test.describe("Gambol design", () => {
   test("uses the Gambol workspace and transparent light and dark palettes", async ({ signedIn: page, api }) => {
@@ -38,6 +38,38 @@ test.describe("Gambol design", () => {
     await expect(page.locator("dialog.gambol-drawer[open]")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.locator("dialog.gambol-drawer[open]")).toHaveCount(0);
+  });
+
+  test.describe("on a touch phone", () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+    test("lines the inspector's Done chevron up with the content and centres it in its bar", async ({ signedIn: page, api }) => {
+      const title = uniq("Done alignment check");
+      await api.post("/tasks", { name: title, inbox: true });
+      await page.goto("/inbox");
+      await row(page, title).getByTestId("row-title").click();
+      const sheet = page.getByRole("dialog", { name: "Inspector" });
+      await expect(sheet).toBeVisible();
+
+      // Measured in one pass once the sheet has slid in, so every box comes from the same frame.
+      const m = await sheet.evaluate(async (el) => {
+        await Promise.all(el.getAnimations().map((a) => a.finished));
+        const bar = el.querySelector(".gambol-subbar")!;
+        const button = bar.querySelector("button")!.getBoundingClientRect();
+        const barBox = bar.getBoundingClientRect();
+        return {
+          chevron: bar.querySelector("button svg")!.getBoundingClientRect().left,
+          label: el.querySelector(".gambol-inspector-header .gambol-section-label")!.getBoundingClientRect().left,
+          gapAbove: button.top - barBox.top,
+          gapBelow: barBox.bottom - Number.parseFloat(getComputedStyle(bar).borderBottomWidth) - button.bottom,
+        };
+      });
+      // The chevron's left edge sits on the same line as the "Inbox item" label below it.
+      expect(Math.abs(m.chevron - m.label)).toBeLessThanOrEqual(1);
+      // Done is centred vertically within the bar: the bar must not shrink to its minimum height when the
+      // inspector below it is tall.
+      expect(Math.abs(m.gapAbove - m.gapBelow)).toBeLessThanOrEqual(1);
+    });
   });
 
   test("does not scroll sideways at 320 px", async ({ signedIn: page }) => {
