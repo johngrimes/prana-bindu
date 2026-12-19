@@ -125,6 +125,19 @@ export function dragStarter(getSource: () => DragSource | null) {
     const pointerId = e.pointerId;
     const touch = e.pointerType !== "mouse";
     if (touch && !anywhere && !onHandle) return;
+    // A mouse drag over selected text, a link or an image makes the browser start its own native drag a few
+    // pixels in, which fires pointercancel and ends this one (Firefox shows its drag image instead). Cancelling
+    // dragstart keeps the pointer stream going, until this pointer is released.
+    const blockNative = (ev: DragEvent) => ev.preventDefault();
+    const unblockNative = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      window.removeEventListener("dragstart", blockNative, true);
+      window.removeEventListener("pointerup", unblockNative, true);
+      window.removeEventListener("pointercancel", unblockNative, true);
+    };
+    window.addEventListener("dragstart", blockNative, true);
+    window.addEventListener("pointerup", unblockNative, true);
+    window.addEventListener("pointercancel", unblockNative, true);
     const longPress = touch && !onHandle;
     let timer = 0;
     const cleanup = () => {

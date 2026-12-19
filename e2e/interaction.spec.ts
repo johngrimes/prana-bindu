@@ -250,6 +250,25 @@ test.describe("mobile", () => {
   });
 });
 
+// Dragging from selected text makes the browser start its own native drag (Firefox does this on ordinary row
+// drags too), which cancels the pointer stream; the row must still move.
+test("a mouse drag that starts on selected text still reorders rows", async ({ signedIn: page, api }) => {
+  const project = await api.post<Project>("/projects", { name: uniq("Mouse reorder") });
+  for (const name of ["alpha", "beta", "gamma"]) await api.post<Task>("/tasks", { name, projectId: project.id });
+  await page.goto(`/projects?project=${project.id}`);
+  const title = row(page, "gamma").getByTestId("row-title");
+  await title.evaluate((el) => window.getSelection()!.selectAllChildren(el));
+  const from = (await title.boundingBox())!;
+  const to = (await row(page, "alpha").boundingBox())!;
+  const x = from.x + from.width / 2;
+  await page.mouse.move(x, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x, from.y - 10, { steps: 4 });
+  await page.mouse.move(x, to.y + 3, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => (await page.getByTestId("row-title").allTextContents()).slice(1)).toEqual(["gamma", "alpha", "beta"]);
+});
+
 test("desktop keyboard flow: N, Enter, ], [, Shift-arrows, K", async ({ signedIn: page }) => {
   await page.goto("/inbox");
   await expect(page.getByRole("heading", { level: 1, name: "Inbox" })).toBeVisible();
