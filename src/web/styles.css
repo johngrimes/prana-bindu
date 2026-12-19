@@ -112,6 +112,23 @@ body {
   }
 }
 
+/* The sheet is a flex column: the Done bar must not shrink below its padded height when the inspector is tall. */
+.pb-mobile-inspector > .gambol-subbar {
+  flex: none;
+
+  /* Pull Done left by its padding and border, and by the safe-area inset that both the sheet and the bar
+     add, so it starts where the inspector content does. */
+  & > .gambol-btn-quiet:first-child {
+    margin-inline-start: calc(-1 * (var(--space-3) + var(--border-width) + var(--safe-left)));
+
+    /* Lucide's chevron-left starts 8 of its 24 units in; cancel that so its tip lines up instead. The icon
+       moves rather than the button, so the hover background stays on screen. */
+    & > .gambol-icon:first-child {
+      margin-inline-start: calc(var(--size-icon) * -8 / 24);
+    }
+  }
+}
+
 /* Fixed portal anchors paint above the workspace (which creates its own layers). */
 .pb-popover-anchor {
   z-index: var(--z-overlay);
