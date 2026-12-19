@@ -60,7 +60,7 @@ test.describe("Gambol design", () => {
           const barBox = bar.getBoundingClientRect();
           const icon = bar.querySelector("button svg")!.getBoundingClientRect();
           return {
-            // Lucide's chevron-left path ("m15 18-6-6 6-6", 2-unit stroke) starts 8 of its 24 units in.
+            // Lucide's chevron-left path ("m15 18-6-6 6-6") starts about 8 of its 24 units in.
             chevron: icon.left + (icon.width * 8) / 24,
             label: el.querySelector(".gambol-inspector-header .gambol-section-label")!.getBoundingClientRect().left,
             gapAbove: button.top - barBox.top,
