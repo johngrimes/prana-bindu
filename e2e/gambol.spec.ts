@@ -52,23 +52,32 @@ test.describe("Gambol design", () => {
       await expect(sheet).toBeVisible();
 
       // Measured in one pass once the sheet has slid in, so every box comes from the same frame.
-      const m = await sheet.evaluate(async (el) => {
-        await Promise.all(el.getAnimations().map((a) => a.finished));
-        const bar = el.querySelector(".gambol-subbar")!;
-        const button = bar.querySelector("button")!.getBoundingClientRect();
-        const barBox = bar.getBoundingClientRect();
-        return {
-          chevron: bar.querySelector("button svg")!.getBoundingClientRect().left,
-          label: el.querySelector(".gambol-inspector-header .gambol-section-label")!.getBoundingClientRect().left,
-          gapAbove: button.top - barBox.top,
-          gapBelow: barBox.bottom - Number.parseFloat(getComputedStyle(bar).borderBottomWidth) - button.bottom,
-        };
-      });
-      // The chevron's left edge sits on the same line as the "Inbox item" label below it.
+      const measure = () =>
+        sheet.evaluate(async (el) => {
+          await Promise.all(el.getAnimations().map((a) => a.finished));
+          const bar = el.querySelector(".gambol-subbar")!;
+          const button = bar.querySelector("button")!.getBoundingClientRect();
+          const barBox = bar.getBoundingClientRect();
+          const icon = bar.querySelector("button svg")!.getBoundingClientRect();
+          return {
+            // Lucide's chevron-left path ("m15 18-6-6 6-6", 2-unit stroke) starts 8 of its 24 units in.
+            chevron: icon.left + (icon.width * 8) / 24,
+            label: el.querySelector(".gambol-inspector-header .gambol-section-label")!.getBoundingClientRect().left,
+            gapAbove: button.top - barBox.top,
+            gapBelow: barBox.bottom - Number.parseFloat(getComputedStyle(bar).borderBottomWidth) - button.bottom,
+          };
+        });
+      const m = await measure();
+      // The tip of the chevron sits on the same line as the "Inbox item" label below it.
       expect(Math.abs(m.chevron - m.label)).toBeLessThanOrEqual(1);
       // Done is centred vertically within the bar: the bar must not shrink to its minimum height when the
       // inspector below it is tall.
       expect(Math.abs(m.gapAbove - m.gapBelow)).toBeLessThanOrEqual(1);
+
+      // With a left safe-area inset (a phone in landscape), the sheet and the bar must not both indent Done by it.
+      await page.evaluate(() => document.documentElement.style.setProperty("--safe-left", "30px"));
+      const inset = await measure();
+      expect(Math.abs(inset.chevron - inset.label)).toBeLessThanOrEqual(1);
     });
   });
 
