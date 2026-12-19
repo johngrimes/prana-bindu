@@ -19,8 +19,13 @@ import { MenuItem, Popover } from "../Overlay";
 import { toast } from "../Toasts";
 import { Row, type RowCallbacks } from "./Row";
 
-/** Where "New item" goes when nothing is selected. */
+/** Where "New item" goes when nothing is selected, and on a flat outline when a row is. */
 export type NewItemTarget = { inbox: true; tagIds?: string[]; flagged?: boolean } | { projectId: string; tagIds?: string[]; flagged?: boolean };
+
+/** The create fields that file a new item in `target`. */
+function targetFields({ tagIds, flagged, ...where }: NewItemTarget): Pick<TaskCreateInput, "tagIds" | "flagged" | "projectId" | "inbox"> {
+  return { tagIds, flagged, ...("projectId" in where ? { projectId: where.projectId } : { inbox: true }) };
+}
 
 function rowKey(row: OutlineRow): string {
   if (row.kind === "folder") return folderKey(row.id);
@@ -49,6 +54,7 @@ export function Outline({
   groups,
   scopeKey,
   newItemTarget,
+  flatLayout = false,
   showProject,
   emptyText,
   groupHeaderExtra,
@@ -57,6 +63,8 @@ export function Outline({
   groups: OutlineGroup[];
   scopeKey: string;
   newItemTarget: NewItemTarget | null;
+  /** Rows are listed without their containers: a new item beside a row goes to `newItemTarget`, not the row's project. */
+  flatLayout?: boolean;
   showProject: boolean;
   emptyText: string;
   groupHeaderExtra?: (group: OutlineGroup) => ReactNode;
@@ -224,8 +232,7 @@ export function Outline({
           ui.set({ quickEntry: true });
           return;
         }
-        const { tagIds, flagged } = newItemTarget;
-        input = { name: "", tagIds, flagged, ...("projectId" in newItemTarget ? { projectId: newItemTarget.projectId } : { inbox: true }), position: "end" };
+        input = { name: "", ...targetFields(newItemTarget), position: "end" };
         const projectGroup = "projectId" in newItemTarget ? mergedRef.current.find((g) => g.key === newItemTarget.projectId) : undefined;
         // At the end of the project's group when shown, else of the first group (a new one in an empty outline).
         at = projectGroup
@@ -247,7 +254,11 @@ export function Outline({
           const parent = where === "outdented" && task.parentId ? findRow(task.parentId) : undefined;
           const anchor = parent && parent.row.kind !== "project" ? parent.row : r;
           const place = locateRow(mergedRef.current, anchor.id)?.at;
-          input = { name: "", ...extra, position: where === "before" ? { before: r.id } : { after: anchor.id } };
+          // A flat outline shows the new item beside the row, but files it in the outline's own target.
+          input =
+            flatLayout && newItemTarget
+              ? { name: "", ...targetFields(newItemTarget), position: "end" }
+              : { name: "", ...extra, position: where === "before" ? { before: r.id } : { after: anchor.id } };
           at = { parentId: place?.parentId ?? null, after: where === "before" ? (place?.after ?? null) : anchor.id, groupKey };
         }
       }
@@ -265,7 +276,7 @@ export function Outline({
       }
       ui.set({ selection: [id], anchor: id, editingId: id });
     },
-    [newItemTarget, findRow],
+    [newItemTarget, flatLayout, findRow],
   );
 
   const lastSelectedRow = useCallback((): DisplayRow | null => {

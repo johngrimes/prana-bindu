@@ -7,7 +7,7 @@ import { Outline, type NewItemTarget } from "../components/outline/Outline";
 import { ProjectsSidebar, TagsSidebar } from "../components/Sidebars";
 import { ViewOptionsPanel, hasViewOptions } from "../components/ViewOptions";
 import { Workspace } from "../components/Workspace";
-import { perspectiveColor, perspectiveIcon } from "../lib/perspectives";
+import { isFlatPerspective, perspectiveColor, perspectiveIcon } from "../lib/perspectives";
 
 const FALLBACK_EMPTY: Record<string, string> = {
   inbox: "No items",
@@ -92,6 +92,7 @@ function PerspectiveView({ perspective }: { perspective: Perspective }) {
           groups={groups}
           scopeKey={`${id}?${params.toString()}`}
           newItemTarget={newItemTarget}
+          flatLayout={isFlatPerspective(perspective)}
           showProject={id !== "projects" && id !== "inbox"}
           emptyText={contents?.emptyText ?? FALLBACK_EMPTY[id] ?? "No items"}
           label={title}

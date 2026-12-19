@@ -74,6 +74,24 @@ export function perspectiveColor(p: Pick<Perspective, "id" | "builtin" | "color"
   return categoryToken(categoryOfColor(p.color ?? BUILTIN_COLORS[p.id]));
 }
 
+/** Built-in perspectives that list actions without the projects and parents that hold them. */
+const FLAT_BUILTINS: Record<string, true> = { tags: true, flagged: true, completed: true, changed: true, search: true };
+
+/**
+ * Whether a perspective lists actions without their containers, so a new item there should not join the project of
+ * the row it is created next to.
+ *
+ * @param p - The perspective.
+ * @returns True for the flat built-ins, Forecast unless "Preserve hierarchy" is on, and custom flat layouts.
+ * @example
+ * isFlatPerspective({ id: "flagged", builtin: true, presentation, viewOptions: {} }); // true
+ */
+export function isFlatPerspective(p: Pick<Perspective, "id" | "builtin" | "presentation" | "viewOptions">): boolean {
+  if (!p.builtin) return p.presentation.layout === "flat";
+  if (p.id === "forecast") return !p.viewOptions.forecast?.preserveHierarchy;
+  return FLAT_BUILTINS[p.id] ?? false;
+}
+
 /** Perspective id for the current pathname, or null (settings, editor, auth pages). */
 export function perspectiveIdFromPath(pathname: string): string | null {
   const custom = /^\/perspectives\/([^/]+)$/.exec(pathname);

@@ -342,6 +342,39 @@ test("Forecast shows a due item on its day", async ({ signedIn: page, api }) => 
   await expect(row(page, title)).toBeVisible();
 });
 
+test("new items on Flagged go to the inbox, flagged, even next to an item in a project", async ({ signedIn: page, api }) => {
+  const project = await api.post<Project>("/projects", { name: uniq("Flat project"), type: "parallel" });
+  const anchor = await api.post<Task>("/tasks", { name: uniq("Flagged in project"), projectId: project.id, flagged: true });
+  const [sibling, next, child] = [uniq("Flat sibling"), uniq("Flat next"), uniq("Flat child")];
+  await page.goto("/flagged");
+  await row(page, anchor.name).click();
+
+  // Enter after a row in a project: the new item is not put in that project.
+  await page.keyboard.press("Enter");
+  await page.getByTestId("row-title-input").fill(sibling);
+  // Enter in the editor creates the next item the same way.
+  await page.getByTestId("row-title-input").press("Enter");
+  await page.getByTestId("row-title-input").fill(next);
+  await page.getByTestId("row-title-input").press("Escape");
+  await expect(row(page, sibling)).toBeVisible();
+  await expect(row(page, next)).toBeVisible();
+
+  // Add child (}) is structural: the subtask lives under the selected row, in its project.
+  await row(page, anchor.name).click();
+  await page.keyboard.press("}");
+  await page.getByTestId("row-title-input").fill(child);
+  await page.getByTestId("row-title-input").press("Escape");
+  await expect(row(page, child)).toBeVisible();
+
+  const all = async () => (await api.get<{ items: Task[] }>("/tasks?availability=all&limit=5000")).items;
+  await expect.poll(async () => (await all()).filter((t) => [sibling, next, child].includes(t.name)).length).toBe(3);
+  const tasks = await all();
+  for (const name of [sibling, next]) {
+    expect(tasks.find((t) => t.name === name)).toMatchObject({ inInbox: true, parentId: null, projectId: null, flagged: true });
+  }
+  expect(tasks.find((t) => t.name === child)).toMatchObject({ parentId: anchor.id, projectId: project.id, flagged: true });
+});
+
 test("Flagged can be grouped by tag", async ({ signedIn: page, api }) => {
   const tagA = await api.post<{ id: string; name: string }>("/tags", { name: uniq("Office") });
   const tagB = await api.post<{ id: string; name: string }>("/tags", { name: uniq("Garden") });
