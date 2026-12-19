@@ -47,6 +47,16 @@ body {
   .gambol-workspace-main {
     scroll-padding-block-end: calc(var(--size-bottombar) + var(--safe-bottom));
   }
+
+  /*
+   * Gambol pads the main column by the tab bar's height (safe area included) and
+   * also insets the sticky footer bar by that height. A sticky box's insets are
+   * measured inside its scroll container's padding, so the footer bar floated a
+   * tab bar's height above the tab bar. The padding alone keeps it clear.
+   */
+  .gambol-workspace:has(> .gambol-tabbar:not([hidden])) > .gambol-workspace-main > .gambol-footerbar {
+    inset-block-end: 0;
+  }
 }
 
 /* A leading Lucide icon has a sixth of its box as optical padding; cancel the
