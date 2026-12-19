@@ -23,6 +23,7 @@ const sidebarEntry = (page: Page, name: string) =>
 test("Review walks through due projects one at a time, editing each and marking it reviewed", async ({ signedIn: page, api }) => {
   const a = await dueProject(api, "Garden", uniq("Prune roses"));
   const b = await dueProject(api, "Taxes", uniq("Find receipts"));
+  const second = await api.post<Task>("/tasks", { name: uniq("Shred copies"), projectId: b.id });
   await onlyDue(api, a, b);
   const aTask = (await api.get<{ children: Task[] }>(`/tasks/${a.id}`)).children[0]!;
 
@@ -59,8 +60,26 @@ test("Review walks through due projects one at a time, editing each and marking 
   await bar.getByRole("button", { name: "Previous project" }).click();
   await expect(page).toHaveURL(`/review?project=${a.id}`);
   await expect(bar).toContainText("Reviewed");
-  await page.keyboard.press("ControlOrMeta+BracketRight");
+  // ⌘⌥↓ / ⌘⌥↑ step through the projects.
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowDown");
   await expect(page).toHaveURL(`/review?project=${b.id}`);
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowUp");
+  await expect(page).toHaveURL(`/review?project=${a.id}`);
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowDown");
+  await expect(page).toHaveURL(`/review?project=${b.id}`);
+
+  // ⌘] / ⌘[ indent and outdent in the review outline rather than changing project.
+  const bTask = (await api.get<{ children: Task[] }>(`/tasks/${b.id}`)).children[0]!;
+  // The project heads the outline, so its actions sit at level 2.
+  await row(page, second.name).click();
+  await expect(row(page, second.name)).toHaveAttribute("aria-level", "2");
+  await page.keyboard.press("ControlOrMeta+BracketRight");
+  await expect(row(page, second.name)).toHaveAttribute("aria-level", "3");
+  await expect.poll(async () => (await api.get<Task>(`/tasks/${second.id}`)).parentId).toBe(bTask.id);
+  await page.keyboard.press("ControlOrMeta+BracketLeft");
+  await expect(row(page, second.name)).toHaveAttribute("aria-level", "2");
+  await expect(page).toHaveURL(`/review?project=${b.id}`);
+  await page.keyboard.press("Escape");
 
   // The shortcut marks the last project reviewed: nothing is left.
   await page.keyboard.press("ControlOrMeta+Shift+KeyR");

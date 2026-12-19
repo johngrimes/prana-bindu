@@ -119,7 +119,7 @@ Layout breakpoints:
   | Shift-Enter | new item above (outline); commit edit (in a text field) |
   | Cmd-Enter, E, Tab | edit title |
   | ' | edit note; Alt-' toggles note visibility |
-  | ] / [ | indent / outdent |
+  | ] / [, Cmd(Ctrl)-] / Cmd-[ | indent / outdent (Cmd variants also while editing a title) |
   | } / { | add child / add outdented |
   | G / U | group / ungroup |
   | Shift-↑↓←→ | move up / down / out / in |
@@ -192,7 +192,7 @@ The **view options** popover (V) is saved per perspective on the server:
 - **Review** (§1.4): the sidebar lists the projects due for review, flat, oldest next review first. The outline shows one project at a time (`/review?project=`), editable exactly as in Projects (Remaining filter). There are no view options.
   - On opening, the first unreviewed project is shown. Clicking a sidebar entry opens that project.
   - Review bar above the project: projects left to review ("3 of 7 left"), last reviewed date, a "Review every …" button whose popover edits the interval and next review date, and Previous / Next / Mark reviewed. On phones, Previous / Next / Mark reviewed are pinned to the bottom of the screen, and the list is in the sidebar drawer.
-  - **Mark reviewed** (bar, inspector, ⌘⇧R) opens the next unreviewed project below, wrapping round to skipped ones. When every listed project is reviewed, the outline shows "All projects reviewed"; with none due at all it shows "No projects to review". ⌘[ / ⌘] go to the previous / next project.
+  - **Mark reviewed** (bar, inspector, ⌘⇧R) opens the next unreviewed project below, wrapping round to skipped ones. When every listed project is reviewed, the outline shows "All projects reviewed"; with none due at all it shows "No projects to review". ⌘⌥↑ / ⌘⌥↓ go to the previous / next project.
   - The list is frozen while you stay in Review: reviewed projects stay listed with a check, and projects that stop being due for any other reason (completed, dropped, on hold, next review moved out) stay too. Projects that become due are appended. Clean up, or leaving Review, rebuilds the list from the projects now due. A project counts as reviewed when its `lastReview` has changed since it joined the list, so undoing Mark reviewed un-checks it.
 - **Completed** and **Changed**: completed (or modified) items in date buckets — Today, Yesterday, within the last week, month, 3 months, 6 months, year, more than a year ago. Empty buckets are omitted.
 - **Search**: the header search field (and `/` key) does a case-insensitive search over task names and notes, plus project, folder and tag names. Results are grouped by kind, respect a filter option (default Remaining), and highlight matches.

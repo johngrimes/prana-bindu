@@ -7,7 +7,7 @@ import type { DragSource, DropTarget } from "../../lib/dnd";
 import { dndStore } from "../../lib/dnd";
 import { draftTask, newId } from "../../lib/drafts";
 import { byId, folderPath } from "../../lib/entities";
-import { hasCommandKey, isTypingTarget } from "../../lib/keys";
+import { hasCommandKey, indentShortcut, isTypingTarget } from "../../lib/keys";
 import { previewGroups, type RowChange, type RowPlace } from "../../lib/optimistic";
 import { findRow as locateRow, leavingRows, mergeContents, placementOf, visibleRows, withCachedContainers, type DisplayRow, type StickyRow } from "../../lib/outlineModel";
 import { moveChanges, outlineOpChanges, type OutlineOp } from "../../lib/outlineOps";
@@ -512,7 +512,10 @@ export function Outline({
         fn();
       };
       if (cmd) {
-        if (key === "Enter" && first) run(() => ui.set({ editingId: first.row.id }));
+        const indent = indentShortcut(e);
+        // Without a selection ⌘[ / ⌘] are left to the browser (history back / forward on macOS).
+        if (indent && first) run(() => void outlineOp(indent));
+        else if (key === "Enter" && first) run(() => ui.set({ editingId: first.row.id }));
         return;
       }
       switch (key) {

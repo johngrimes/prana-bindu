@@ -281,6 +281,11 @@ test("desktop keyboard flow: N, Enter, ], [, Shift-arrows, K", async ({ signedIn
   await expect(row(page, child)).toHaveAttribute("aria-level", "2");
   await page.keyboard.press("[");
   await expect(row(page, child)).toHaveAttribute("aria-level", "1");
+  // ⌘] / ⌘[ (Ctrl elsewhere) do the same, as in OmniFocus.
+  await page.keyboard.press("ControlOrMeta+BracketRight");
+  await expect(row(page, child)).toHaveAttribute("aria-level", "2");
+  await page.keyboard.press("ControlOrMeta+BracketLeft");
+  await expect(row(page, child)).toHaveAttribute("aria-level", "1");
   // Shift+→ / Shift+← move the item in and out as well.
   await page.keyboard.press("Shift+ArrowRight");
   await expect(row(page, child)).toHaveAttribute("aria-level", "2");
