@@ -152,6 +152,7 @@ export function Outline({
   const leavingRef = useRef(leaving);
   /** Rows created beside a row of a flat outline: they stay there although the server files them elsewhere. */
   const pinnedNew = useRef(new Set<string>());
+  useEffect(() => pinnedNew.current.clear(), [scope]);
   useEffect(() => {
     mergedRef.current = merged;
     flatRef.current = flat;
@@ -318,12 +319,19 @@ export function Outline({
         group = { kind: "task", id, depth: 0, task: draftTask(id, fields, settings) };
       }
       const rows = outlineOpChanges(op, ids, mergedRef.current, group);
-      void actions.outline(op, ids, rows, group?.id);
+      if (op === "indent" && flatLayout) {
+        // Rows here are listed apart from their containers, so the server's previous sibling is not the row shown
+        // above: move each row under the row the preview nests it in.
+        const byParent = new Map<string, string[]>();
+        for (const c of rows) if (c.at?.parentId) byParent.set(c.at.parentId, [...(byParent.get(c.at.parentId) ?? []), c.id]);
+        for (const [parentId, moved] of byParent)
+          void actions.moveMany(moved, { parentId, position: "end" }, rows.filter((c) => moved.includes(c.id)));
+      } else void actions.outline(op, ids, rows, group?.id);
       // The new group is unnamed: select it and start editing its title.
       if (group) ui.set({ selection: [group.id], anchor: group.id, editingId: group.id });
       return rows;
     },
-    [selectedTaskIds, findRow, settings],
+    [selectedTaskIds, findRow, settings, flatLayout],
   );
 
   /** Expands `taskId`'s ancestors (in every group) so a row being edited is never hidden in a collapsed parent. */

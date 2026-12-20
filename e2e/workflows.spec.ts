@@ -380,6 +380,23 @@ test("new items on Flagged go to the inbox, flagged, even next to an item in a p
   expect(tasks.find((t) => t.name === child)).toMatchObject({ parentId: anchor.id, projectId: project.id, flagged: true });
 });
 
+test("Enter then Tab on Flagged makes the new item a subtask of the row above it", async ({ signedIn: page, api }) => {
+  const project = await api.post<Project>("/projects", { name: uniq("Tab project"), type: "parallel" });
+  const anchor = await api.post<Task>("/tasks", { name: uniq("Flagged parent"), projectId: project.id, flagged: true });
+  // An inbox item the server would otherwise indent the new item under.
+  await api.post<Task>("/tasks", { name: uniq("Unrelated inbox item"), inbox: true });
+  const created = uniq("Flagged subtask");
+  await page.goto("/flagged");
+  await row(page, anchor.name).click();
+  await page.keyboard.press("Enter");
+  await page.getByTestId("row-title-input").fill(created);
+  await page.getByTestId("row-title-input").press("Tab");
+  await page.getByTestId("row-title-input").press("Escape");
+  const find = async () => (await api.get<{ items: Task[] }>("/tasks?availability=all&limit=5000")).items.find((t) => t.name === created);
+  await expect.poll(async () => (await find())?.parentId).toBe(anchor.id);
+  expect(await find()).toMatchObject({ projectId: project.id, inInbox: false });
+});
+
 test("Enter on a project row in a flat perspective files the new item in the inbox", async ({ signedIn: page, api }) => {
   // Changed lists projects as rows of their own, without their actions under them.
   const project = await api.post<Project>("/projects", { name: uniq("Changed project"), type: "parallel" });
