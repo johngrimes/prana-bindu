@@ -256,8 +256,10 @@ body {
   font-style: italic;
 }
 
+/* iOS widens a date input to fit its longest value; clip it so it cannot stretch the inspector sideways. */
 .pb-picker-label {
   position: relative;
+  overflow: hidden;
 }
 
 .pb-picker-input {
