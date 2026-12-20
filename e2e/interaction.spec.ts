@@ -267,6 +267,34 @@ test.describe("mobile", () => {
   });
 });
 
+// Shift-click selects the text between the rows too, and dragging from selected text makes the browser start its
+// own native drag (with its own drag image), which cancels the pointer stream; the rows must still move.
+test("a mouse drag of Shift-click selected rows shows its label and reorders", async ({ signedIn: page, api }) => {
+  const project = await api.post<Project>("/projects", { name: uniq("Mouse reorder") });
+  for (const name of ["alpha", "beta", "gamma", "delta"]) await api.post<Task>("/tasks", { name, projectId: project.id });
+  await page.goto(`/projects?project=${project.id}`);
+  const title = row(page, "gamma").getByTestId("row-title");
+  await title.click({ position: { x: 2, y: 8 } });
+  await row(page, "delta").getByTestId("row-title").click({ modifiers: ["Shift"] });
+  const from = (await title.boundingBox())!;
+  const to = (await row(page, "alpha").boundingBox())!;
+  // Press on the selected text itself: Firefox only starts its native drag there.
+  const x = from.x + 10;
+  await page.mouse.move(x, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x, from.y - 10, { steps: 4 });
+  await page.mouse.move(x, to.y + 3, { steps: 6 });
+  // The floating label follows the pointer, inside the window, on an accent fill.
+  const ghost = page.getByText("gamma (+1)", { exact: true });
+  await expect(ghost).toBeVisible();
+  const label = (await ghost.boundingBox())!;
+  expect(label.y).toBeGreaterThan(to.y);
+  expect(label.y).toBeLessThan(to.y + 40);
+  await expect(ghost).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await page.mouse.up();
+  await expect.poll(async () => (await page.getByTestId("row-title").allTextContents()).slice(1)).toEqual(["gamma", "delta", "alpha", "beta"]);
+});
+
 test("desktop keyboard flow: N, Enter, ], [, Shift-arrows, K", async ({ signedIn: page }) => {
   await page.goto("/inbox");
   await expect(page.getByRole("heading", { level: 1, name: "Inbox" })).toBeVisible();
