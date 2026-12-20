@@ -252,6 +252,32 @@ test("Enter then Tab on a new row indents it and keeps editing", async ({ signed
   await expect(row(page, parent)).toHaveAttribute("aria-level", "1");
 });
 
+test("⌘] and ⌘[ while editing a title indent and outdent the row and keep editing", async ({ signedIn: page }) => {
+  const parent = uniq("Cmd parent");
+  const child = uniq("Cmd child");
+  await page.goto("/inbox");
+  await page.locator("body").press("n");
+  const input = page.getByTestId("row-title-input");
+  await input.fill(parent);
+  await input.press("Enter");
+  await input.fill(child);
+  // The row moves under the item above and stays in edit mode with its typed title.
+  await input.press("ControlOrMeta+BracketRight");
+  await expect(input).toBeVisible();
+  await expect(input).toHaveValue(child);
+  await input.press("ControlOrMeta+BracketLeft");
+  await expect(input).toBeVisible();
+  await input.press("ControlOrMeta+BracketRight");
+  await input.press("Escape");
+  await expect(row(page, child)).toHaveAttribute("aria-level", "2");
+  await expect(row(page, parent)).toHaveAttribute("aria-level", "1");
+  // With the row selected rather than edited, ⌘[ outdents it.
+  await input.waitFor({ state: "detached" });
+  await row(page, child).click();
+  await page.keyboard.press("ControlOrMeta+BracketLeft");
+  await expect(row(page, child)).toHaveAttribute("aria-level", "1");
+});
+
 test("Tab under a collapsed group expands it and keeps editing; Escape discards the empty row", async ({ signedIn: page, api }) => {
   const group = await api.post<Task>("/tasks", { name: uniq("Collapsed group"), inbox: true });
   const child = await api.post<Task>("/tasks", { name: uniq("Hidden child"), parentId: group.id });

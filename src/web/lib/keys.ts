@@ -13,3 +13,17 @@ export function isTypingTarget(target: EventTarget | null): boolean {
 export function hasCommandKey(e: KeyboardEvent | React.KeyboardEvent): boolean {
   return e.metaKey || e.ctrlKey;
 }
+
+type ModifiedKey = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
+
+/**
+ * Reads the OmniFocus-style indent / outdent shortcut: ⌘] / ⌘[ (Ctrl+] / Ctrl+[ elsewhere), with no Shift or Alt.
+ *
+ * @param e - The keyboard event.
+ * @returns "indent" for ⌘], "outdent" for ⌘[, otherwise null.
+ * @example indentShortcut({ key: "]", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }); // "indent"
+ */
+export function indentShortcut(e: ModifiedKey): "indent" | "outdent" | null {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return null;
+  return e.key === "]" ? "indent" : e.key === "[" ? "outdent" : null;
+}
