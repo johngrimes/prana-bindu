@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { OutlineRow, Settings, Tag, Task } from "../../../shared/schemas";
 import { formatDateChip } from "../../lib/dates";
 import { dragStarter, type DragSource } from "../../lib/dnd";
+import { indentShortcut } from "../../lib/keys";
 import { Icon } from "../Icons";
 import { StatusCircle } from "./StatusCircle";
 
@@ -73,7 +74,11 @@ function TitleEditor({ initial, onCommit, label }: { initial: string; onCommit: 
       onBlur={() => commit()}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === "Enter") {
+        const indent = indentShortcut(e);
+        if (indent) {
+          e.preventDefault();
+          commit(indent);
+        } else if (e.key === "Enter") {
           e.preventDefault();
           commit(e.shiftKey ? "stop" : e.metaKey || e.ctrlKey ? "stop" : "after");
         } else if (e.key === "Escape") {

@@ -186,6 +186,23 @@ test.describe("mobile", () => {
     await expect.poll(async () => (await api.get<Task>(`/tasks/${task.id}`)).assignedProjectId).toBeNull();
   });
 
+  test("the inspector does not scroll sideways when iOS widens the native date pickers", async ({ signedIn: page, api }) => {
+    const task = await api.post<Task>("/tasks", { name: uniq("Sideways"), inbox: true, plannedDate: "2030-01-15T10:30:00.000" });
+    // iOS WebKit gives a date input without a fixed width a min-width as wide as its longest value, under
+    // content-box sizing. Chromium does not, so replay that rule on the invisible native pickers.
+    await page.goto("/inbox");
+    await page.addStyleTag({ content: 'input[type="date"], input[type="datetime-local"] { min-width: 200px; box-sizing: content-box; }' });
+    await row(page, task.name).tap();
+
+    const inspector = page.getByRole("dialog", { name: "Inspector" });
+    await expect(inspector.getByRole("textbox", { name: "Planned", exact: true })).toBeVisible();
+    // The touch picker (a native input laid over the calendar button) is the one iOS widens.
+    await expect(inspector.locator("input.pb-picker-input").first()).toBeAttached();
+    await expect(inspector.locator("label.pb-picker-label").first()).toBeVisible();
+    expect(await inspector.evaluate((sheet) => sheet.scrollWidth - sheet.clientWidth)).toBeLessThanOrEqual(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  });
+
   test("Reorder shows trailing grips that drag at once; Done and navigation hide them", async ({ signedIn: page, api }) => {
     const project = await api.post<Project>("/projects", { name: uniq("Reorder") });
     const alpha = await api.post<Task>("/tasks", { name: "alpha", projectId: project.id });
@@ -308,6 +325,11 @@ test("desktop keyboard flow: N, Enter, ], [, Shift-arrows, K", async ({ signedIn
   await page.keyboard.press("]");
   await expect(row(page, child)).toHaveAttribute("aria-level", "2");
   await page.keyboard.press("[");
+  await expect(row(page, child)).toHaveAttribute("aria-level", "1");
+  // ⌘] / ⌘[ (Ctrl elsewhere) do the same, as in OmniFocus.
+  await page.keyboard.press("ControlOrMeta+BracketRight");
+  await expect(row(page, child)).toHaveAttribute("aria-level", "2");
+  await page.keyboard.press("ControlOrMeta+BracketLeft");
   await expect(row(page, child)).toHaveAttribute("aria-level", "1");
   // Shift+→ / Shift+← move the item in and out as well.
   await page.keyboard.press("Shift+ArrowRight");

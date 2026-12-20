@@ -23,6 +23,7 @@ const sidebarEntry = (page: Page, name: string) =>
 test("Review walks through due projects one at a time, editing each and marking it reviewed", async ({ signedIn: page, api }) => {
   const a = await dueProject(api, "Garden", uniq("Prune roses"));
   const b = await dueProject(api, "Taxes", uniq("Find receipts"));
+  const second = await api.post<Task>("/tasks", { name: uniq("Shred copies"), projectId: b.id });
   await onlyDue(api, a, b);
   const aTask = (await api.get<{ children: Task[] }>(`/tasks/${a.id}`)).children[0]!;
 
@@ -59,8 +60,26 @@ test("Review walks through due projects one at a time, editing each and marking 
   await bar.getByRole("button", { name: "Previous project" }).click();
   await expect(page).toHaveURL(`/review?project=${a.id}`);
   await expect(bar).toContainText("Reviewed");
-  await page.keyboard.press("ControlOrMeta+BracketRight");
+  // ⌘⌥↓ / ⌘⌥↑ step through the projects.
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowDown");
   await expect(page).toHaveURL(`/review?project=${b.id}`);
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowUp");
+  await expect(page).toHaveURL(`/review?project=${a.id}`);
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowDown");
+  await expect(page).toHaveURL(`/review?project=${b.id}`);
+
+  // ⌘] / ⌘[ indent and outdent in the review outline rather than changing project.
+  const bTask = (await api.get<{ children: Task[] }>(`/tasks/${b.id}`)).children[0]!;
+  // The project heads the outline, so its actions sit at level 2.
+  await row(page, second.name).click();
+  await expect(row(page, second.name)).toHaveAttribute("aria-level", "2");
+  await page.keyboard.press("ControlOrMeta+BracketRight");
+  await expect(row(page, second.name)).toHaveAttribute("aria-level", "3");
+  await expect.poll(async () => (await api.get<Task>(`/tasks/${second.id}`)).parentId).toBe(bTask.id);
+  await page.keyboard.press("ControlOrMeta+BracketLeft");
+  await expect(row(page, second.name)).toHaveAttribute("aria-level", "2");
+  await expect(page).toHaveURL(`/review?project=${b.id}`);
+  await page.keyboard.press("Escape");
 
   // The shortcut marks the last project reviewed: nothing is left.
   await page.keyboard.press("ControlOrMeta+Shift+KeyR");
@@ -126,10 +145,17 @@ test.describe("on a phone", () => {
     await expect(page).toHaveURL(`/review?project=${a.id}`);
     const mark = page.getByRole("button", { name: "Mark reviewed" });
     await expect(mark).toBeVisible();
-    const box = (await mark.boundingBox())!;
-    // Above the 56 px perspective bar, at the bottom of the screen.
-    expect(box.y + box.height).toBeGreaterThan(844 - 56 - 70);
-    expect(box.y + box.height).toBeLessThanOrEqual(844 - 56);
+    // The action row rests directly on the tab bar at the bottom of the screen.
+    const actions = (await page.locator(".gambol-footerbar").boundingBox())!;
+    const tabs = (await page.getByRole("navigation", { name: "Perspectives" }).boundingBox())!;
+    expect(tabs.y + tabs.height).toBe(844);
+    expect(Math.abs(actions.y + actions.height - tabs.y)).toBeLessThanOrEqual(2);
+    // The Quick entry button floats clear of Mark Reviewed.
+    const button = (await mark.boundingBox())!;
+    const fab = (await page.locator("button.gambol-fab").boundingBox())!;
+    const apart =
+      fab.y + fab.height <= button.y || button.y + button.height <= fab.y || fab.x + fab.width <= button.x || button.x + button.width <= fab.x;
+    expect(apart, "Quick entry button overlaps Mark reviewed").toBe(true);
     await expect(page.getByRole("button", { name: "Previous project" })).toBeDisabled();
 
     // Mark Reviewed in the full-screen inspector moves on and closes the sheet.

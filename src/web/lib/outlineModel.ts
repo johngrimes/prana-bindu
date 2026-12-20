@@ -15,6 +15,8 @@ export interface StickyRow {
   placement: Placement;
   /** Server contents current when the row was kept; until newer contents arrive its absence proves nothing. */
   since?: OutlineGroup[];
+  /** Shown at `placement` even where the server lists it elsewhere: a new item filed away from the row it was created beside. */
+  pinned?: boolean;
 }
 
 export interface DisplayRow {
@@ -59,9 +61,21 @@ function insertAt(rows: OutlineRow[], sticky: StickyRow): void {
 /** Server groups + kept rows (in insertion order) − deleted ids. */
 export function mergeContents(groups: OutlineGroup[], sticky: StickyRow[], deleted: ReadonlySet<string>): OutlineGroup[] {
   const out = groups.map((g) => ({ ...g, rows: g.rows.filter((r) => !deleted.has(r.id)) }));
-  for (const s of sticky) {
+  for (let s of sticky) {
     if (deleted.has(s.row.id)) continue;
     const group = out.find((g) => g.key === s.groupKey) ?? out[0];
+    const p = s.placement;
+    if (s.pinned && group && (p.type === "start" || p.type === "end" || group.rows.some((r) => r.id === p.id))) {
+      // Take the server's copy (and its fresher data) out of wherever it is listed, to show it at the placement.
+      // With its anchor gone (deleted, or now an action group), the row stays where the server lists it.
+      for (const g of out) {
+        const idx = g.rows.findIndex((r) => r.id === s.row.id);
+        const served = g.rows[idx];
+        if (!served) continue;
+        g.rows.splice(idx, 1);
+        s = { ...s, row: served };
+      }
+    }
     if (!group) {
       out.push({ key: s.groupKey, title: "", kind: "none", rows: [s.row] });
       continue;

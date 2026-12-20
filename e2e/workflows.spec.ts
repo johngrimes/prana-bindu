@@ -252,6 +252,32 @@ test("Enter then Tab on a new row indents it and keeps editing", async ({ signed
   await expect(row(page, parent)).toHaveAttribute("aria-level", "1");
 });
 
+test("⌘] and ⌘[ while editing a title indent and outdent the row and keep editing", async ({ signedIn: page }) => {
+  const parent = uniq("Cmd parent");
+  const child = uniq("Cmd child");
+  await page.goto("/inbox");
+  await page.locator("body").press("n");
+  const input = page.getByTestId("row-title-input");
+  await input.fill(parent);
+  await input.press("Enter");
+  await input.fill(child);
+  // The row moves under the item above and stays in edit mode with its typed title.
+  await input.press("ControlOrMeta+BracketRight");
+  await expect(input).toBeVisible();
+  await expect(input).toHaveValue(child);
+  await input.press("ControlOrMeta+BracketLeft");
+  await expect(input).toBeVisible();
+  await input.press("ControlOrMeta+BracketRight");
+  await input.press("Escape");
+  await expect(row(page, child)).toHaveAttribute("aria-level", "2");
+  await expect(row(page, parent)).toHaveAttribute("aria-level", "1");
+  // With the row selected rather than edited, ⌘[ outdents it.
+  await input.waitFor({ state: "detached" });
+  await row(page, child).click();
+  await page.keyboard.press("ControlOrMeta+BracketLeft");
+  await expect(row(page, child)).toHaveAttribute("aria-level", "1");
+});
+
 test("Tab under a collapsed group expands it and keeps editing; Escape discards the empty row", async ({ signedIn: page, api }) => {
   const group = await api.post<Task>("/tasks", { name: uniq("Collapsed group"), inbox: true });
   const child = await api.post<Task>("/tasks", { name: uniq("Hidden child"), parentId: group.id });
@@ -340,6 +366,96 @@ test("Forecast shows a due item on its day", async ({ signedIn: page, api }) => 
   await page.goto(`/forecast?day=${day}`);
   await expect(page.getByRole("group")).toHaveCount(1);
   await expect(row(page, title)).toBeVisible();
+});
+
+test("new items on Flagged go to the inbox, flagged, even next to an item in a project", async ({ signedIn: page, api }) => {
+  const project = await api.post<Project>("/projects", { name: uniq("Flat project"), type: "parallel" });
+  const anchor = await api.post<Task>("/tasks", { name: uniq("Flagged in project"), projectId: project.id, flagged: true });
+  const [sibling, next, child] = [uniq("Flat sibling"), uniq("Flat next"), uniq("Flat child")];
+  await page.goto("/flagged");
+  await row(page, anchor.name).click();
+
+  // Enter after a row in a project: the new item is not put in that project.
+  await page.keyboard.press("Enter");
+  await page.getByTestId("row-title-input").fill(sibling);
+  // Enter in the editor creates the next item the same way.
+  await page.getByTestId("row-title-input").press("Enter");
+  await page.getByTestId("row-title-input").fill(next);
+  const refreshed = page.waitForResponse(async (r) => r.url().includes("/perspectives/flagged/contents") && (await r.text()).includes(next));
+  await page.getByTestId("row-title-input").press("Escape");
+  // Both stay beside the anchor once the server's contents, which list them with the inbox, have arrived.
+  await refreshed;
+  // Let the outline render those contents before reading the order.
+  await page.waitForTimeout(250);
+  const shown = await page.getByRole("treeitem").evaluateAll((rows) => rows.map((r) => r.getAttribute("aria-label")));
+  expect(shown.slice(shown.indexOf(anchor.name), shown.indexOf(anchor.name) + 3)).toEqual([anchor.name, sibling, next]);
+
+  const all = async () => (await api.get<{ items: Task[] }>("/tasks?availability=all&limit=5000")).items;
+  // Add child (}) is structural: the subtask lives under the selected row, in its project.
+  await row(page, anchor.name).click();
+  await page.keyboard.press("}");
+  await page.getByTestId("row-title-input").fill(child);
+  await page.getByTestId("row-title-input").press("Escape");
+  await expect(row(page, child)).toBeVisible();
+
+  await expect.poll(async () => (await all()).filter((t) => [sibling, next, child].includes(t.name)).length).toBe(3);
+  const tasks = await all();
+  for (const name of [sibling, next]) {
+    expect(tasks.find((t) => t.name === name)).toMatchObject({ inInbox: true, parentId: null, projectId: null, flagged: true });
+  }
+  expect(tasks.find((t) => t.name === child)).toMatchObject({ parentId: anchor.id, projectId: project.id, flagged: true });
+});
+
+test("Enter then Tab on Flagged makes the new item a subtask of the row above it", async ({ signedIn: page, api }) => {
+  const project = await api.post<Project>("/projects", { name: uniq("Tab project"), type: "parallel" });
+  const anchor = await api.post<Task>("/tasks", { name: uniq("Flagged parent"), projectId: project.id, flagged: true });
+  const following = await api.post<Task>("/tasks", { name: uniq("Flagged after parent"), projectId: project.id, flagged: true });
+  // An inbox item the server would otherwise indent the new item under.
+  await api.post<Task>("/tasks", { name: uniq("Unrelated inbox item"), inbox: true });
+  const created = uniq("Flagged subtask");
+  await page.goto("/flagged");
+  await row(page, anchor.name).click();
+  await page.keyboard.press("Enter");
+  await page.getByTestId("row-title-input").fill(created);
+  await page.getByTestId("row-title-input").press("Tab");
+  // The parent, now an action group, leaves Flagged once the server's contents arrive; its subtask takes its place.
+  const refreshed = page.waitForResponse(async (r) => r.url().includes("/perspectives/flagged/contents") && !(await r.text()).includes(anchor.name));
+  await page.getByTestId("row-title-input").press("Escape");
+  await refreshed;
+  // Let the outline render those contents before reading the order.
+  await page.waitForTimeout(250);
+  const shown = await page.getByRole("treeitem").evaluateAll((rows) => rows.map((r) => r.getAttribute("aria-label")));
+  expect(shown[shown.indexOf(created) + 1]).toBe(following.name);
+  const find = async () => (await api.get<{ items: Task[] }>("/tasks?availability=all&limit=5000")).items.find((t) => t.name === created);
+  await expect.poll(async () => (await find())?.parentId).toBe(anchor.id);
+  expect(await find()).toMatchObject({ projectId: project.id, inInbox: false });
+});
+
+test("Enter on a project row in a flat perspective files the new item in the inbox", async ({ signedIn: page, api }) => {
+  // Changed lists projects as rows of their own, without their actions under them.
+  const project = await api.post<Project>("/projects", { name: uniq("Changed project"), type: "parallel" });
+  const created = uniq("Beside a project");
+  await page.goto("/changed");
+  await row(page, project.task.name).click();
+  await page.keyboard.press("Enter");
+  await page.getByTestId("row-title-input").fill(created);
+  await page.getByTestId("row-title-input").press("Escape");
+  await expect(row(page, created)).toBeVisible();
+  const find = async () => (await api.get<{ items: Task[] }>("/tasks?availability=all&limit=5000")).items.find((t) => t.name === created);
+  await expect.poll(find).toMatchObject({ inInbox: true, parentId: null, projectId: null });
+});
+
+test("new items on Flagged with a sidebar tag are flagged and tagged", async ({ signedIn: page, api }) => {
+  const tag = await api.post<{ id: string; name: string }>("/tags", { name: uniq("Desk") });
+  const anchor = await api.post<Task>("/tasks", { name: uniq("Flagged at desk"), inbox: true, flagged: true, tagIds: [tag.id] });
+  const created = uniq("Also at desk");
+  await page.goto(`/flagged?tag=${tag.id}`);
+  await row(page, anchor.name).click();
+  await page.keyboard.press("Enter");
+  await page.getByTestId("row-title-input").fill(created);
+  await page.getByTestId("row-title-input").press("Escape");
+  const find = async () => (await api.get<{ items: Task[] }>("/tasks?availability=all&limit=5000")).items.find((t) => t.name === created);
+  await expect.poll(find).toMatchObject({ inInbox: true, flagged: true, tagIds: [tag.id] });
 });
 
 test("Flagged can be grouped by tag", async ({ signedIn: page, api }) => {

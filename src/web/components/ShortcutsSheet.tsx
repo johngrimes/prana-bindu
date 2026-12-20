@@ -30,7 +30,7 @@ const SECTIONS: Array<{ title: string; keys: Array<[string, string]> }> = [
       ["⇧Enter", "New item above"],
       ["E, Tab, ⌘Enter", "Edit title"],
       ["'", "Edit note"],
-      ["] / [", "Indent / outdent"],
+      ["] / [, ⌘] / ⌘[", "Indent / outdent"],
       ["} / {", "Add child / add outdented item"],
       ["G / U", "Group / ungroup"],
       ["⇧← / ⇧→", "Move item out / in"],
@@ -45,7 +45,7 @@ const SECTIONS: Array<{ title: string; keys: Array<[string, string]> }> = [
     title: "Review",
     keys: [
       ["⌘⇧R", "Mark reviewed"],
-      ["⌘[ / ⌘]", "Previous / next project"],
+      ["⌘⌥↑ / ⌘⌥↓", "Previous / next project"],
     ],
   },
 ];

@@ -80,9 +80,11 @@ function ReviewView({ perspective }: { perspective: Perspective }) {
     if (!items) return;
     const list = items;
     function onKey(e: KeyboardEvent) {
-      if (!hasCommandKey(e) || e.altKey || isTypingTarget(e.target) || overlayOpen()) return;
+      if (!hasCommandKey(e) || isTypingTarget(e.target) || overlayOpen()) return;
+      // ⌘⇧R marks reviewed; ⌘⌥↑ / ⌘⌥↓ step between projects (⌘[ / ⌘] indent and outdent in the outline).
       const key = e.key.toLowerCase();
-      const command = e.shiftKey ? (key === "r" ? "review" : null) : key === "[" ? "prev" : key === "]" ? "next" : null;
+      const command =
+        e.shiftKey && !e.altKey && key === "r" ? "review" : e.altKey && !e.shiftKey ? (key === "arrowup" ? "prev" : key === "arrowdown" ? "next" : null) : null;
       const at = list.findIndex((i) => i.project.id === new URLSearchParams(window.location.search).get("project"));
       if (!command || at < 0) return;
       e.preventDefault();
@@ -141,7 +143,7 @@ function ReviewButtons({ nav }: { nav: Nav }) {
         type="button"
         className="gambol-btn gambol-btn-icon"
         aria-label="Previous project"
-        title="Previous project (⌘[)"
+        title="Previous project (⌘⌥↑)"
         disabled={!nav.prev}
         onClick={() => nav.prev && nav.go(nav.prev)}
       >
@@ -151,7 +153,7 @@ function ReviewButtons({ nav }: { nav: Nav }) {
         type="button"
         className="gambol-btn gambol-btn-icon"
         aria-label="Next project"
-        title="Next project (⌘])"
+        title="Next project (⌘⌥↓)"
         disabled={!nav.next}
         onClick={() => nav.next && nav.go(nav.next)}
       >
