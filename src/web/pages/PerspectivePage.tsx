@@ -48,9 +48,9 @@ function PerspectiveView({ perspective }: { perspective: Perspective }) {
 
   const newItemTarget: NewItemTarget | null = useMemo(() => {
     if (contentParams.project) return { projectId: contentParams.project };
-    if (contentParams.tag && contentParams.tag !== "untagged") return { inbox: true, tagIds: [contentParams.tag] };
-    if (id === "flagged") return { inbox: true, flagged: true };
-    return { inbox: true };
+    const flagged = id === "flagged" ? true : undefined;
+    if (contentParams.tag && contentParams.tag !== "untagged") return { inbox: true, tagIds: [contentParams.tag], flagged };
+    return { inbox: true, flagged };
   }, [contentParams, id]);
 
   // Title reflects the sidebar selection.

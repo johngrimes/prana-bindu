@@ -28,6 +28,24 @@ describe("mergeContents", () => {
     const merged = mergeContents(groups, [{ row: row("a"), groupKey: "g", placement: { type: "start" } }], new Set(["b"]));
     expect(ids(merged)).toEqual(["a"]);
   });
+
+  // A new item on a flat outline is filed in the inbox, which the server lists elsewhere; it stays beside its anchor.
+  it("shows a pinned row at its placement, not where the server lists it", () => {
+    const groups = [group([row("new"), row("a"), row("b")])];
+    const sticky = [{ row: row("new"), groupKey: "g", placement: { type: "after", id: "a", skipSubtree: false }, pinned: true } as const];
+    expect(ids(mergeContents(groups, sticky, new Set()))).toEqual(["a", "new", "b"]);
+  });
+
+  it("shows a pinned row once, in its own group, with the server's data", () => {
+    const groups = [group([row("a")], "p"), group([row("new", 0, { name: "Saved" })], "inbox")];
+    const sticky = [{ row: row("new", 0, { name: "Draft" }), groupKey: "p", placement: { type: "after", id: "a", skipSubtree: false }, pinned: true } as const];
+    const merged = mergeContents(groups, sticky, new Set());
+    expect(merged.map((g) => [g.key, g.rows.map((r) => r.id)])).toEqual([
+      ["p", ["a", "new"]],
+      ["inbox", []],
+    ]);
+    expect(merged[0]?.rows[1]?.task?.name).toBe("Saved");
+  });
 });
 
 describe("visibleRows", () => {

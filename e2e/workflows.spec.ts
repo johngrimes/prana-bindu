@@ -355,10 +355,16 @@ test("new items on Flagged go to the inbox, flagged, even next to an item in a p
   // Enter in the editor creates the next item the same way.
   await page.getByTestId("row-title-input").press("Enter");
   await page.getByTestId("row-title-input").fill(next);
+  const refreshed = page.waitForResponse(async (r) => r.url().includes("/perspectives/flagged/contents") && (await r.text()).includes(next));
   await page.getByTestId("row-title-input").press("Escape");
-  await expect(row(page, sibling)).toBeVisible();
-  await expect(row(page, next)).toBeVisible();
+  // Both stay beside the anchor once the server's contents, which list them with the inbox, have arrived.
+  await refreshed;
+  // Let the outline render those contents before reading the order.
+  await page.waitForTimeout(250);
+  const shown = await page.getByRole("treeitem").evaluateAll((rows) => rows.map((r) => r.getAttribute("aria-label")));
+  expect(shown.slice(shown.indexOf(anchor.name), shown.indexOf(anchor.name) + 3)).toEqual([anchor.name, sibling, next]);
 
+  const all = async () => (await api.get<{ items: Task[] }>("/tasks?availability=all&limit=5000")).items;
   // Add child (}) is structural: the subtask lives under the selected row, in its project.
   await row(page, anchor.name).click();
   await page.keyboard.press("}");
@@ -366,13 +372,39 @@ test("new items on Flagged go to the inbox, flagged, even next to an item in a p
   await page.getByTestId("row-title-input").press("Escape");
   await expect(row(page, child)).toBeVisible();
 
-  const all = async () => (await api.get<{ items: Task[] }>("/tasks?availability=all&limit=5000")).items;
   await expect.poll(async () => (await all()).filter((t) => [sibling, next, child].includes(t.name)).length).toBe(3);
   const tasks = await all();
   for (const name of [sibling, next]) {
     expect(tasks.find((t) => t.name === name)).toMatchObject({ inInbox: true, parentId: null, projectId: null, flagged: true });
   }
   expect(tasks.find((t) => t.name === child)).toMatchObject({ parentId: anchor.id, projectId: project.id, flagged: true });
+});
+
+test("Enter on a project row in a flat perspective files the new item in the inbox", async ({ signedIn: page, api }) => {
+  // Changed lists projects as rows of their own, without their actions under them.
+  const project = await api.post<Project>("/projects", { name: uniq("Changed project"), type: "parallel" });
+  const created = uniq("Beside a project");
+  await page.goto("/changed");
+  await row(page, project.task.name).click();
+  await page.keyboard.press("Enter");
+  await page.getByTestId("row-title-input").fill(created);
+  await page.getByTestId("row-title-input").press("Escape");
+  await expect(row(page, created)).toBeVisible();
+  const find = async () => (await api.get<{ items: Task[] }>("/tasks?availability=all&limit=5000")).items.find((t) => t.name === created);
+  await expect.poll(find).toMatchObject({ inInbox: true, parentId: null, projectId: null });
+});
+
+test("new items on Flagged with a sidebar tag are flagged and tagged", async ({ signedIn: page, api }) => {
+  const tag = await api.post<{ id: string; name: string }>("/tags", { name: uniq("Desk") });
+  const anchor = await api.post<Task>("/tasks", { name: uniq("Flagged at desk"), inbox: true, flagged: true, tagIds: [tag.id] });
+  const created = uniq("Also at desk");
+  await page.goto(`/flagged?tag=${tag.id}`);
+  await row(page, anchor.name).click();
+  await page.keyboard.press("Enter");
+  await page.getByTestId("row-title-input").fill(created);
+  await page.getByTestId("row-title-input").press("Escape");
+  const find = async () => (await api.get<{ items: Task[] }>("/tasks?availability=all&limit=5000")).items.find((t) => t.name === created);
+  await expect.poll(find).toMatchObject({ inInbox: true, flagged: true, tagIds: [tag.id] });
 });
 
 test("Flagged can be grouped by tag", async ({ signedIn: page, api }) => {

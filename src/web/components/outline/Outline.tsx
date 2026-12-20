@@ -150,6 +150,8 @@ export function Outline({
   const flatRef = useRef(flat);
   const groupsRef = useRef(groups);
   const leavingRef = useRef(leaving);
+  /** Rows created beside a row of a flat outline: they stay there although the server files them elsewhere. */
+  const pinnedNew = useRef(new Set<string>());
   useEffect(() => {
     mergedRef.current = merged;
     flatRef.current = flat;
@@ -179,7 +181,13 @@ export function Outline({
               const base = /^(.+)\.\d+$/.exec(t.id)?.[1];
               const r = g.rows.find((x) => x.id === t.id) ?? (base ? g.rows.find((x) => x.id === occurrenceId(base)) : undefined);
               if (!r) continue;
-              sticky.push({ row: withTask({ ...r, id: t.id }, t), groupKey: g.key, placement: placementOf(g.rows, r.id), since: groupsRef.current });
+              sticky.push({
+                row: withTask({ ...r, id: t.id }, t),
+                groupKey: g.key,
+                placement: placementOf(g.rows, r.id),
+                since: groupsRef.current,
+                pinned: pinnedNew.current.has(t.id),
+              });
               if (r.id !== t.id) deleted = new Set([...deleted, r.id]);
               changed = true;
               break;
@@ -227,6 +235,7 @@ export function Outline({
     (relativeTo: DisplayRow | null, where: "after" | "before" | "child" | "outdented") => {
       let input: Omit<TaskCreateInput, "id">;
       let at: RowPlace;
+      let pin = false;
       if (!relativeTo) {
         if (!newItemTarget) {
           ui.set({ quickEntry: true });
@@ -247,22 +256,25 @@ export function Outline({
           ui.set({ quickEntry: true });
           return;
         }
-        if (r.kind === "project" || where === "child") {
+        if (flatLayout && newItemTarget && where !== "child") {
+          // Shown beside the row, but filed in the outline's own target rather than the row's project.
+          const place = locateRow(mergedRef.current, r.id)?.at;
+          input = { name: "", ...targetFields(newItemTarget), position: "end" };
+          at = { parentId: null, after: where === "before" ? (place?.after ?? null) : r.id, groupKey };
+          pin = true;
+        } else if (r.kind === "project" || where === "child") {
           input = { name: "", ...extra, ...(r.kind === "project" ? { projectId: r.id } : { parentId: r.id }), position: "start" };
           at = { parentId: r.id, after: null, groupKey };
         } else {
           const parent = where === "outdented" && task.parentId ? findRow(task.parentId) : undefined;
           const anchor = parent && parent.row.kind !== "project" ? parent.row : r;
           const place = locateRow(mergedRef.current, anchor.id)?.at;
-          // A flat outline shows the new item beside the row, but files it in the outline's own target.
-          input =
-            flatLayout && newItemTarget
-              ? { name: "", ...targetFields(newItemTarget), position: "end" }
-              : { name: "", ...extra, position: where === "before" ? { before: r.id } : { after: anchor.id } };
+          input = { name: "", ...extra, position: where === "before" ? { before: r.id } : { after: anchor.id } };
           at = { parentId: place?.parentId ?? null, after: where === "before" ? (place?.after ?? null) : anchor.id, groupKey };
         }
       }
       const id = newId();
+      if (pin) pinnedNew.current.add(id);
       void actions.createTask({ ...input, id }, at);
       untitledNew.current.add(id);
       // A child added under a collapsed row would be hidden: expand its parent so the editor is visible.
@@ -771,7 +783,7 @@ export function Outline({
                 onSelect={() => {
                   const dr = findRow(menu.row.id);
                   setMenu(null);
-                  if (dr) createItem(dr, menu.row.kind === "project" ? "child" : "after");
+                  if (dr) createItem(dr, menu.row.kind === "project" && !flatLayout ? "child" : "after");
                 }}
               />
             )}
