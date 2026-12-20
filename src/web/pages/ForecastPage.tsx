@@ -6,6 +6,7 @@ import { Outline } from "../components/outline/Outline";
 import { ViewOptionsPanel } from "../components/ViewOptions";
 import { Workspace } from "../components/Workspace";
 import { addDaysToKey, formatDayKey, startOfWeekKey, weekdayName } from "../lib/dates";
+import { isFlatPerspective } from "../lib/perspectives";
 
 type Day = Forecast["days"][number];
 
@@ -162,7 +163,7 @@ export function ForecastPage() {
           <p className="gambol-empty-text">Loading…</p>
         </div>
       ) : (
-        <Outline groups={groups} scopeKey={`forecast?${selected ?? ""}`} newItemTarget={{ inbox: true }} showProject emptyText="No items" label="Forecast" />
+        <Outline groups={groups} scopeKey={`forecast?${selected ?? ""}`} newItemTarget={{ inbox: true }} flatLayout={!perspective || isFlatPerspective(perspective)} showProject emptyText="No items" label="Forecast" />
       )}
     </Workspace>
   );

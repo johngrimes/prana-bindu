@@ -1,5 +1,38 @@
 import { describe, expect, it } from "vitest";
-import { CATEGORY_HEXES, categoryOfColor, perspectiveColor } from "./perspectives";
+import type { Perspective } from "../../shared/schemas";
+import { CATEGORY_HEXES, categoryOfColor, isFlatPerspective, perspectiveColor } from "./perspectives";
+
+/** The fields isFlatPerspective reads, with a hierarchical default presentation. */
+function perspective(over: Partial<Pick<Perspective, "id" | "builtin" | "presentation" | "viewOptions">>): Pick<Perspective, "id" | "builtin" | "presentation" | "viewOptions"> {
+  return { id: "custom", builtin: false, presentation: { layout: "projects", grouping: "none", sorting: "manual", sidebar: "projects" }, viewOptions: {}, ...over };
+}
+
+describe("isFlatPerspective", () => {
+  // Flat perspectives list actions without their projects, so new items there do not join a project.
+  it("treats built-in perspectives that list actions without their containers as flat", () => {
+    for (const id of ["flagged", "tags", "completed", "changed", "search"]) expect(isFlatPerspective(perspective({ id, builtin: true }))).toBe(true);
+  });
+
+  it("treats built-in perspectives that show projects or the inbox hierarchy as not flat", () => {
+    for (const id of ["inbox", "projects", "review"]) expect(isFlatPerspective(perspective({ id, builtin: true }))).toBe(false);
+  });
+
+  it("treats Forecast as flat unless Preserve hierarchy is on", () => {
+    expect(isFlatPerspective(perspective({ id: "forecast", builtin: true }))).toBe(true);
+    expect(isFlatPerspective(perspective({ id: "forecast", builtin: true, viewOptions: { forecast: { preserveHierarchy: false } } }))).toBe(true);
+    expect(isFlatPerspective(perspective({ id: "forecast", builtin: true, viewOptions: { forecast: { preserveHierarchy: true } } }))).toBe(false);
+  });
+
+  it("follows the layout of a custom perspective", () => {
+    expect(isFlatPerspective(perspective({}))).toBe(false);
+    expect(isFlatPerspective(perspective({ presentation: { layout: "flat", grouping: "none", sorting: "manual", sidebar: "projects" } }))).toBe(true);
+  });
+
+  it("does not take a built-in id for a custom perspective's layout", () => {
+    // A custom perspective's id never matches a built-in, but its layout is what counts either way.
+    expect(isFlatPerspective(perspective({ id: "flagged", builtin: false }))).toBe(false);
+  });
+});
 
 describe("perspective colours", () => {
   it("maps each Gambol category hex to its theme-aware token", () => {

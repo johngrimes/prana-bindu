@@ -19,8 +19,13 @@ import { MenuItem, Popover } from "../Overlay";
 import { toast } from "../Toasts";
 import { Row, type RowCallbacks } from "./Row";
 
-/** Where "New item" goes when nothing is selected. */
+/** Where "New item" goes when nothing is selected, and on a flat outline when a row is. */
 export type NewItemTarget = { inbox: true; tagIds?: string[]; flagged?: boolean } | { projectId: string; tagIds?: string[]; flagged?: boolean };
+
+/** The create fields that file a new item in `target`. */
+function targetFields({ tagIds, flagged, ...where }: NewItemTarget): Pick<TaskCreateInput, "tagIds" | "flagged" | "projectId" | "inbox"> {
+  return { tagIds, flagged, ...("projectId" in where ? { projectId: where.projectId } : { inbox: true }) };
+}
 
 function rowKey(row: OutlineRow): string {
   if (row.kind === "folder") return folderKey(row.id);
@@ -49,6 +54,7 @@ export function Outline({
   groups,
   scopeKey,
   newItemTarget,
+  flatLayout = false,
   showProject,
   emptyText,
   groupHeaderExtra,
@@ -57,6 +63,8 @@ export function Outline({
   groups: OutlineGroup[];
   scopeKey: string;
   newItemTarget: NewItemTarget | null;
+  /** Rows are listed without their containers: a new item beside a row goes to `newItemTarget`, not the row's project. */
+  flatLayout?: boolean;
   showProject: boolean;
   emptyText: string;
   groupHeaderExtra?: (group: OutlineGroup) => ReactNode;
@@ -142,6 +150,9 @@ export function Outline({
   const flatRef = useRef(flat);
   const groupsRef = useRef(groups);
   const leavingRef = useRef(leaving);
+  /** Rows created beside a row of a flat outline: they stay there although the server files them elsewhere. */
+  const pinnedNew = useRef(new Set<string>());
+  useEffect(() => pinnedNew.current.clear(), [scope]);
   useEffect(() => {
     mergedRef.current = merged;
     flatRef.current = flat;
@@ -171,7 +182,13 @@ export function Outline({
               const base = /^(.+)\.\d+$/.exec(t.id)?.[1];
               const r = g.rows.find((x) => x.id === t.id) ?? (base ? g.rows.find((x) => x.id === occurrenceId(base)) : undefined);
               if (!r) continue;
-              sticky.push({ row: withTask({ ...r, id: t.id }, t), groupKey: g.key, placement: placementOf(g.rows, r.id), since: groupsRef.current });
+              sticky.push({
+                row: withTask({ ...r, id: t.id }, t),
+                groupKey: g.key,
+                placement: placementOf(g.rows, r.id),
+                since: groupsRef.current,
+                pinned: pinnedNew.current.has(t.id),
+              });
               if (r.id !== t.id) deleted = new Set([...deleted, r.id]);
               changed = true;
               break;
@@ -219,13 +236,13 @@ export function Outline({
     (relativeTo: DisplayRow | null, where: "after" | "before" | "child" | "outdented") => {
       let input: Omit<TaskCreateInput, "id">;
       let at: RowPlace;
+      let pin = false;
       if (!relativeTo) {
         if (!newItemTarget) {
           ui.set({ quickEntry: true });
           return;
         }
-        const { tagIds, flagged } = newItemTarget;
-        input = { name: "", tagIds, flagged, ...("projectId" in newItemTarget ? { projectId: newItemTarget.projectId } : { inbox: true }), position: "end" };
+        input = { name: "", ...targetFields(newItemTarget), position: "end" };
         const projectGroup = "projectId" in newItemTarget ? mergedRef.current.find((g) => g.key === newItemTarget.projectId) : undefined;
         // At the end of the project's group when shown, else of the first group (a new one in an empty outline).
         at = projectGroup
@@ -240,7 +257,13 @@ export function Outline({
           ui.set({ quickEntry: true });
           return;
         }
-        if (r.kind === "project" || where === "child") {
+        if (flatLayout && newItemTarget && where !== "child") {
+          // Shown beside the row, but filed in the outline's own target rather than the row's project.
+          const place = locateRow(mergedRef.current, r.id)?.at;
+          input = { name: "", ...targetFields(newItemTarget), position: "end" };
+          at = { parentId: null, after: where === "before" ? (place?.after ?? null) : r.id, groupKey };
+          pin = true;
+        } else if (r.kind === "project" || where === "child") {
           input = { name: "", ...extra, ...(r.kind === "project" ? { projectId: r.id } : { parentId: r.id }), position: "start" };
           at = { parentId: r.id, after: null, groupKey };
         } else {
@@ -252,6 +275,7 @@ export function Outline({
         }
       }
       const id = newId();
+      if (pin) pinnedNew.current.add(id);
       void actions.createTask({ ...input, id }, at);
       untitledNew.current.add(id);
       // A child added under a collapsed row would be hidden: expand its parent so the editor is visible.
@@ -265,7 +289,7 @@ export function Outline({
       }
       ui.set({ selection: [id], anchor: id, editingId: id });
     },
-    [newItemTarget, findRow],
+    [newItemTarget, flatLayout, findRow],
   );
 
   const lastSelectedRow = useCallback((): DisplayRow | null => {
@@ -295,12 +319,19 @@ export function Outline({
         group = { kind: "task", id, depth: 0, task: draftTask(id, fields, settings) };
       }
       const rows = outlineOpChanges(op, ids, mergedRef.current, group);
-      void actions.outline(op, ids, rows, group?.id);
+      if (op === "indent" && flatLayout) {
+        // Rows here are listed apart from their containers, so the server's previous sibling is not the row shown
+        // above: move each row under the row the preview nests it in.
+        const byParent = new Map<string, string[]>();
+        for (const c of rows) if (c.at?.parentId) byParent.set(c.at.parentId, [...(byParent.get(c.at.parentId) ?? []), c.id]);
+        for (const [parentId, moved] of byParent)
+          void actions.moveMany(moved, { parentId, position: "end" }, rows.filter((c) => moved.includes(c.id)));
+      } else void actions.outline(op, ids, rows, group?.id);
       // The new group is unnamed: select it and start editing its title.
       if (group) ui.set({ selection: [group.id], anchor: group.id, editingId: group.id });
       return rows;
     },
-    [selectedTaskIds, findRow, settings],
+    [selectedTaskIds, findRow, settings, flatLayout],
   );
 
   /** Expands `taskId`'s ancestors (in every group) so a row being edited is never hidden in a collapsed parent. */
@@ -760,7 +791,7 @@ export function Outline({
                 onSelect={() => {
                   const dr = findRow(menu.row.id);
                   setMenu(null);
-                  if (dr) createItem(dr, menu.row.kind === "project" ? "child" : "after");
+                  if (dr) createItem(dr, menu.row.kind === "project" && !flatLayout ? "child" : "after");
                 }}
               />
             )}
