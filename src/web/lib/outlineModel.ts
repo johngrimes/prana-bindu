@@ -63,8 +63,11 @@ export function mergeContents(groups: OutlineGroup[], sticky: StickyRow[], delet
   const out = groups.map((g) => ({ ...g, rows: g.rows.filter((r) => !deleted.has(r.id)) }));
   for (let s of sticky) {
     if (deleted.has(s.row.id)) continue;
-    if (s.pinned) {
+    const group = out.find((g) => g.key === s.groupKey) ?? out[0];
+    const p = s.placement;
+    if (s.pinned && group && (p.type === "start" || p.type === "end" || group.rows.some((r) => r.id === p.id))) {
       // Take the server's copy (and its fresher data) out of wherever it is listed, to show it at the placement.
+      // With its anchor gone (deleted, or now an action group), the row stays where the server lists it.
       for (const g of out) {
         const idx = g.rows.findIndex((r) => r.id === s.row.id);
         const served = g.rows[idx];
@@ -73,7 +76,6 @@ export function mergeContents(groups: OutlineGroup[], sticky: StickyRow[], delet
         s = { ...s, row: served };
       }
     }
-    const group = out.find((g) => g.key === s.groupKey) ?? out[0];
     if (!group) {
       out.push({ key: s.groupKey, title: "", kind: "none", rows: [s.row] });
       continue;

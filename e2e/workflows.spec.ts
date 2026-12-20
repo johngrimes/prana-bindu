@@ -383,6 +383,7 @@ test("new items on Flagged go to the inbox, flagged, even next to an item in a p
 test("Enter then Tab on Flagged makes the new item a subtask of the row above it", async ({ signedIn: page, api }) => {
   const project = await api.post<Project>("/projects", { name: uniq("Tab project"), type: "parallel" });
   const anchor = await api.post<Task>("/tasks", { name: uniq("Flagged parent"), projectId: project.id, flagged: true });
+  const following = await api.post<Task>("/tasks", { name: uniq("Flagged after parent"), projectId: project.id, flagged: true });
   // An inbox item the server would otherwise indent the new item under.
   await api.post<Task>("/tasks", { name: uniq("Unrelated inbox item"), inbox: true });
   const created = uniq("Flagged subtask");
@@ -391,7 +392,14 @@ test("Enter then Tab on Flagged makes the new item a subtask of the row above it
   await page.keyboard.press("Enter");
   await page.getByTestId("row-title-input").fill(created);
   await page.getByTestId("row-title-input").press("Tab");
+  // The parent, now an action group, leaves Flagged once the server's contents arrive; its subtask takes its place.
+  const refreshed = page.waitForResponse(async (r) => r.url().includes("/perspectives/flagged/contents") && !(await r.text()).includes(anchor.name));
   await page.getByTestId("row-title-input").press("Escape");
+  await refreshed;
+  // Let the outline render those contents before reading the order.
+  await page.waitForTimeout(250);
+  const shown = await page.getByRole("treeitem").evaluateAll((rows) => rows.map((r) => r.getAttribute("aria-label")));
+  expect(shown[shown.indexOf(created) + 1]).toBe(following.name);
   const find = async () => (await api.get<{ items: Task[] }>("/tasks?availability=all&limit=5000")).items.find((t) => t.name === created);
   await expect.poll(async () => (await find())?.parentId).toBe(anchor.id);
   expect(await find()).toMatchObject({ projectId: project.id, inInbox: false });

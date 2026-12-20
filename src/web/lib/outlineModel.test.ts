@@ -46,6 +46,13 @@ describe("mergeContents", () => {
     ]);
     expect(merged[0]?.rows[1]?.task?.name).toBe("Saved");
   });
+
+  // The anchor left the view (deleted, or became an action group): the row stays where the server lists it.
+  it("leaves a pinned row where the server lists it when its anchor is gone", () => {
+    const groups = [group([row("a"), row("new"), row("c")])];
+    const sticky = [{ row: row("new"), groupKey: "g", placement: { type: "after", id: "b", skipSubtree: false }, pinned: true } as const];
+    expect(ids(mergeContents(groups, sticky, new Set()))).toEqual(["a", "new", "c"]);
+  });
 });
 
 describe("visibleRows", () => {
